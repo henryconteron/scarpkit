@@ -1,10 +1,45 @@
 import geopandas as gpd
 import numpy as np
+import pytest
 import rasterio
 from rasterio.transform import from_origin
 from scipy.special import erf
 from shapely.geometry import LineString
+
 import scarpkit as sk
+from scarpkit.profiles import _axis, _sample_swath
+
+
+def test_axis_keeps_exact_fit_boundaries_after_projected_roundoff():
+    sampled = _axis(4000.0 + 2e-10, 10.0)
+    assert np.array_equal(sampled, np.arange(-2000.0, 2001.0, 10.0))
+    local = _axis(20.0 + 2e-10, 0.2, span_roundoff=4e-9)
+    assert np.array_equal(local, np.linspace(-10.0, 10.0, 101))
+    assert _axis(20.0001, 0.2, span_roundoff=4e-9).size == 102
+
+
+def test_coverage_counts_partial_and_empty_interpolation_support():
+    # A plane with no slope in the profile direction can show an apparent
+    # change in elevation if the lower side of the swath loses coverage.
+    dem = np.tile(np.arange(10.0)[:, None], (1, 20))
+    cols, rows = np.meshgrid(np.arange(2.5, 18.5), np.arange(2.5, 7.5))
+    distance = np.arange(16.0)
+    dem[:4, 10:17] = np.nan
+    dem[:, 17:] = np.nan
+    swath = _sample_swath(dem, rows, cols, distance, width=4, azimuth_deg=90)
+    assert swath.requested_samples_per_position == 5
+    assert swath.valid_sample_counts.tolist() == [5] * 8 + [3] * 7 + [0]
+    assert np.allclose(swath.mean[:-1], [4] * 8 + [5] * 7)
+    assert np.isnan(swath.mean[-1])
+    summary = swath.coverage_summary((12, 15), (0, 4))["regions"]
+    assert summary["upper_window"]["empty_positions"] == 1
+    assert summary["lower_window"]["incomplete_positions"] == 0
+    assert summary["scarp_face"] == {
+        "positions": 9,
+        "incomplete_positions": 5,
+        "empty_positions": 0,
+        "minimum_valid_samples": 3,
+    }
 
 
 def test_swath_extraction_and_measurement(tmp_path):
@@ -34,7 +69,9 @@ def test_swath_extraction_and_measurement(tmp_path):
 
     fault_file = tmp_path / "fault.geojson"
     fault_line = LineString([(500100.0, 9900020.0), (500100.0, 9900180.0)])
-    gdf = gpd.GeoDataFrame({"name": ["Test Fault"]}, geometry=[fault_line], crs="EPSG:32718")
+    gdf = gpd.GeoDataFrame(
+        {"name": ["Test Fault"]}, geometry=[fault_line], crs="EPSG:32718"
+    )
     gdf.to_file(fault_file, driver="GeoJSON")
 
     swath = sk.extract_swath(dem_file, fault_file, length=120.0, width=30.0, step=0.5)
@@ -47,3 +84,82 @@ def test_swath_extraction_and_measurement(tmp_path):
 
     assert np.isclose(metrics.vertical_separation, true_vs, atol=0.05)
     assert swath.mean.shape == swath.distance.shape
+
+
+def test_plane_at_pixel_centers_and_nondivisible_length(tmp_path):
+    transform = from_origin(500000, 1000, 2, 2)
+    dem_path = tmp_path / "plane.tif"
+    rows, cols = np.indices((20, 20))
+    z = 3 * (2 * cols + 1) + (999 - 2 * rows)
+    with rasterio.open(
+        dem_path,
+        "w",
+        driver="GTiff",
+        width=20,
+        height=20,
+        count=1,
+        dtype="float64",
+        crs="EPSG:32612",
+        transform=transform,
+    ) as dst:
+        dst.write(z.astype(float), 1)
+    path = tmp_path / "line.shp"  # Deliberately missing .prj.
+    gpd.GeoDataFrame(
+        geometry=[LineString([(500019, 965), (500019, 995)])], crs="EPSG:32612"
+    ).to_file(path)
+    path.with_suffix(".prj").unlink()
+    with pytest.raises(ValueError, match="fault_crs"):
+        sk.extract_swath(dem_path, path)
+    profile = sk.extract_swath(
+        dem_path, path, length=13, width=4, step=3, fault_crs="EPSG:32612"
+    )
+    assert np.allclose(profile.mean, 3 * (19 + profile.distance) + 980)
+    assert profile.distance[[0, -1]].tolist() == [-6.5, 6.5]
+    assert np.max(np.diff(profile.distance)) <= 3
+    assert profile.azimuth_deg == pytest.approx(90)
+
+
+def test_band_scale_offset_units_and_swath_label(tmp_path):
+    # The stored raster rises by one raw count per pixel. Each count represents
+    # two US survey feet, and the vertical offset is also in US survey feet.
+    path = tmp_path / "scaled.tif"
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        width=13,
+        height=9,
+        count=1,
+        dtype="int16",
+        crs="EPSG:32612",
+        transform=from_origin(100, 209, 1, 1),
+    ) as out:
+        out.write(np.tile(np.arange(13, dtype="int16"), (9, 1)), 1)
+        out.scales, out.offsets = (2.0,), (100.0,)
+        out.set_band_unit(1, "US survey foot")
+    line = tmp_path / "line.geojson"
+    gpd.GeoDataFrame(
+        geometry=[LineString([(106.5, 202), (106.5, 207)])], crs="EPSG:32612"
+    ).to_file(line)
+    swath = sk.extract_swath(path, line, length=16, width=0, step=1)
+    assert swath.unit == "m"
+    assert np.array_equal(swath.valid_sample_counts, [0, 0] + [1] * 13 + [0, 0])
+    assert np.allclose(swath.mean[2:-2], (2 * np.arange(13) + 100) * 1200 / 3937)
+    with rasterio.open(path, "r+") as out:
+        out.set_band_unit(1, "ft")
+    with pytest.raises(ValueError, match="elevation_unit"):
+        sk.extract_swath(path, line, length=4)
+    swath = sk.extract_swath(path, line, length=4, width=0, step=1, elevation_unit="ft")
+    assert np.allclose(swath.mean, (2 * np.arange(4, 9) + 100) * 0.3048)
+
+
+def test_station_requires_an_unambiguous_trace_and_preserves_single_line_direction():
+    from scarpkit.profiles import _extract_single_line
+
+    first = LineString([(3, 3), (1, 3)])
+    second = LineString([(8, 8), (10, 8)])
+    assert list(
+        _extract_single_line(gpd.GeoDataFrame(geometry=[first])).coords
+    ) == list(first.coords)
+    with pytest.raises(ValueError, match="conectada"):
+        _extract_single_line(gpd.GeoDataFrame(geometry=[first, second]))

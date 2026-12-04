@@ -1,0 +1,8 @@
+recursive-include qgis_plugin *.py *.txt *.md
+recursive-include examples *.py *.md *.csv *.json
+recursive-include examples/data/lost_river *.xyz *.mat
+include examples/data/sparta/Synthetic_Catalogs_data.zip
+recursive-include docs *.csv *.json *.png
+include docs/release-audit.md
+prune examples/data/licking_pyosp
+prune examples/data/teton_pyosp

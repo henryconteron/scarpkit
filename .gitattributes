@@ -1,0 +1,7 @@
+# The example JSON records the SHA-256 of the exact CSV and measurement module.
+# Preserve their bytes across Windows and Unix checkouts.
+docs/benchmark_teton.csv -text diff whitespace=trailing-space,cr-at-eol
+src/scarpkit/morphometry.py -text diff whitespace=trailing-space,cr-at-eol
+# Preserve the original archived survey files byte for byte.
+examples/data/lost_river/*.xyz -text diff
+examples/data/lost_river/*.mat binary

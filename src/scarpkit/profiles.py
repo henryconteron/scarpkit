@@ -1,11 +1,16 @@
+from __future__ import annotations
+
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
-import geopandas as gpd
+from typing import TYPE_CHECKING
+
 import numpy as np
-import rasterio
 from scipy.ndimage import map_coordinates
-from shapely.geometry import LineString, MultiLineString
-from shapely.ops import linemerge
+
+if TYPE_CHECKING:
+    import geopandas as gpd
+    from shapely.geometry import LineString
 
 
 @dataclass
@@ -20,19 +25,167 @@ class SwathProfile:
     max: np.ndarray
     width: float
     azimuth_deg: float
+    valid_sample_counts: np.ndarray | None = None
+    requested_samples_per_position: int | None = None
+    unit: str | None = None
+
+    def coverage_summary(self, upper_range=None, lower_range=None) -> dict | None:
+        """Count valid interpolation results over the profile and selected windows."""
+        counts, requested = (
+            self.valid_sample_counts,
+            self.requested_samples_per_position,
+        )
+        if counts is None or requested is None:
+            return None
+        regions = {"profile": counts}
+        if upper_range is not None and lower_range is not None:
+            left, right = sorted(
+                (upper_range, lower_range), key=lambda bounds: bounds[0]
+            )
+            for name, (start, stop) in (
+                ("upper_window", upper_range),
+                ("lower_window", lower_range),
+                ("scarp_face", (left[1], right[0])),
+            ):
+                regions[name] = counts[
+                    (self.distance >= start) & (self.distance <= stop)
+                ]
+        return {
+            "requested_samples_per_position": requested,
+            "regions": {
+                name: {
+                    "positions": int(region.size),
+                    "incomplete_positions": int(np.count_nonzero(region < requested)),
+                    "empty_positions": int(np.count_nonzero(region == 0)),
+                    "minimum_valid_samples": int(region.min()) if region.size else None,
+                }
+                for name, region in regions.items()
+            },
+        }
 
 
 def _extract_single_line(gdf: gpd.GeoDataFrame) -> LineString:
     """Extrae o fusiona la geometría lineal principal de un GeoDataFrame."""
-    geom = gdf.geometry.union_all()
+    from shapely.geometry import LineString, MultiLineString
+    from shapely.ops import linemerge
+
+    if gdf.geometry.isna().any() or gdf.geometry.is_empty.any():
+        raise ValueError("La traza contiene una geometría vacía.")
+    if not gdf.geom_type.isin(["LineString", "MultiLineString"]).all():
+        raise ValueError("La traza debe contener únicamente geometrías lineales.")
+    if len(gdf) == 1 and isinstance(gdf.geometry.iloc[0], LineString):
+        return gdf.geometry.iloc[0]  # Preserve digitizing direction and station origin.
+    geom = (
+        gdf.geometry.union_all()
+        if hasattr(gdf.geometry, "union_all")
+        else gdf.geometry.unary_union
+    )
     if isinstance(geom, MultiLineString):
         merged = linemerge(geom)
         if isinstance(merged, MultiLineString):
-            return max(merged.geoms, key=lambda g: g.length)
+            raise ValueError(  # noqa: TRY004
+                "Selecciona una sola traza conectada y sin ramificaciones."
+            )
         return merged
     if isinstance(geom, LineString):
         return geom
     raise ValueError("La capa vectorial debe contener geometrías de tipo LineString.")
+
+
+def _elevation_factor(tag, requested, horizontal_to_m):
+    """Convert scaled band elevations to the projected distance unit."""
+    factors = {
+        "m": 1.0,
+        "meter": 1.0,
+        "metre": 1.0,
+        "meters": 1.0,
+        "metres": 1.0,
+        "ft": 0.3048,
+        "international foot": 0.3048,
+        "international feet": 0.3048,
+        "us-ft": 1200 / 3937,
+        "ftus": 1200 / 3937,
+        "us survey foot": 1200 / 3937,
+        "us survey feet": 1200 / 3937,
+    }
+    if requested == "crs":
+        return 1.0
+    unit = (requested if requested is not None else tag or "").strip().lower()
+    if not unit and requested is None:
+        warnings.warn(
+            "DEM elevation unit is missing. Assuming the horizontal CRS unit. "
+            "Set elevation_unit from survey metadata.",
+            UserWarning,
+            stacklevel=3,
+        )
+        return 1.0
+    if unit not in factors or (requested is None and unit == "ft"):
+        raise ValueError(
+            "Confirma elevation_unit: 'm', 'ft' (internacional), "
+            "'us-ft' o 'crs' según la documentación del DEM."
+        )
+    return factors[unit] / horizontal_to_m
+
+
+def _profile_frame(line: LineString, chainage: float):
+    """Center and local tangent at an absolute distance along the original line."""
+    if not np.isfinite(line.length) or line.length <= 0:
+        raise ValueError("La traza debe tener longitud positiva y finita.")
+    center = line.interpolate(chainage)
+    delta = min(5.0, line.length * 0.05)
+    p1 = line.interpolate(max(0.0, chainage - delta))
+    p2 = line.interpolate(min(line.length, chainage + delta))
+    tangent = np.array([p2.x - p1.x, p2.y - p1.y])
+    norm = np.linalg.norm(tangent)
+    if norm == 0:
+        raise ValueError("No se pudo determinar la orientación de la traza.")
+    tangent /= norm
+    return np.array([center.x, center.y]), tangent, np.array([tangent[1], -tangent[0]])
+
+
+def _axis(span: float, step: float, span_roundoff: float = 0.0) -> np.ndarray:
+    if span == 0:
+        return np.array([0.0])
+    ratio = span / step
+    nearest = round(ratio)
+    # Constructing endpoints in projected coordinates can perturb an exact step count.
+    tolerance = max(1e-10 * step, span_roundoff)
+    if nearest and np.isclose(span, nearest * step, rtol=1e-12, atol=tolerance):
+        span = nearest * step
+        return np.linspace(-span / 2, span / 2, nearest + 1)
+    return np.linspace(-span / 2, span / 2, int(np.ceil(ratio)) + 1)
+
+
+def _sample_swath(dem_data, rows, cols, distance, width, azimuth_deg) -> SwathProfile:
+    """Reduce a bilinearly sampled grid. Rows and columns refer to pixel corners."""
+    valid = np.isfinite(dem_data)
+    indices = [rows - 0.5, cols - 0.5]
+    sampled = map_coordinates(
+        np.where(valid, dem_data, 0.0), indices, order=1, mode="constant", cval=np.nan
+    )
+    if not valid.all():
+        support = map_coordinates(
+            valid.astype(float), indices, order=1, mode="constant", cval=0
+        )
+        sampled[support < 1 - 1e-12] = np.nan
+    counts = np.count_nonzero(np.isfinite(sampled), axis=0)
+    if not counts.any():
+        raise ValueError("La franja no tiene muestras válidas dentro del DEM.")
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", category=RuntimeWarning)
+        return SwathProfile(
+            distance=distance,
+            mean=np.nanmean(sampled, axis=0),
+            median=np.nanmedian(sampled, axis=0),
+            std=np.nanstd(sampled, axis=0),
+            min=np.nanmin(sampled, axis=0),
+            max=np.nanmax(sampled, axis=0),
+            width=float(width),
+            azimuth_deg=azimuth_deg,
+            valid_sample_counts=counts,
+            requested_samples_per_position=sampled.shape[0],
+        )
 
 
 def extract_swath(
@@ -42,72 +195,86 @@ def extract_swath(
     width: float = 40.0,
     step: float = 0.5,
     station: float = 0.5,
+    fault_crs: str | None = None,
+    *,
+    elevation_unit: str | None = None,
 ) -> SwathProfile:
-    """Extrae un swath profile perpendicular a una traza de falla sobre un DEM."""
+    """Perfil perpendicular, en unidades del CRS. step es la separación máxima.
+
+    fault_crs identifica las coordenadas de una traza sin CRS. La interpolación
+    bilineal necesita soporte válido en el DEM. Las columnas sin él devuelven NaN.
+    elevation_unit declara la unidad de la banda después de aplicar escala y
+    offset. Se convierte a la unidad horizontal. Sin etiqueta se asume la unidad
+    del CRS y se avisa. Usa 'crs' para confirmar esa unidad explícitamente.
+    """
+    try:
+        import geopandas as gpd
+        import rasterio
+        from rasterio.windows import Window
+    except ModuleNotFoundError as exc:
+        raise ImportError(
+            "Para leer un DEM instala scarpkit con el extra [gis]."
+        ) from exc
+
     if not (0.0 <= station <= 1.0):
         raise ValueError("station debe estar entre 0.0 y 1.0.")
+    if (
+        not np.all(np.isfinite([length, width, step]))
+        or length <= 0
+        or width < 0
+        or step <= 0
+    ):
+        raise ValueError("length y step deben ser positivos y width no negativo.")
 
     fault_gdf = gpd.read_file(fault_path)
     if fault_gdf.empty:
         raise ValueError("El archivo vectorial de la falla está vacío.")
 
     with rasterio.open(dem_path) as src:
-        if src.crs is not None and src.crs.is_geographic:
-            raise ValueError(
-                "El DEM está en coordenadas geográficas (grados). "
-                "Reproyéctalo a un sistema métrico (ej. UTM) antes de extraer perfiles."
-            )
+        if src.crs is None or not src.crs.is_projected:
+            raise ValueError("El DEM necesita un CRS proyectado con unidades lineales.")
+        unit_name, horizontal_to_m = src.crs.linear_units_factor
+        factor = _elevation_factor(src.units[0], elevation_unit, horizontal_to_m)
 
-        if src.crs is not None and fault_gdf.crs is not None and fault_gdf.crs != src.crs:
+        if fault_gdf.crs is None:
+            if fault_crs is None:
+                raise ValueError("La traza carece de CRS. Indica fault_crs.")
+            fault_gdf = fault_gdf.set_crs(fault_crs)
+        if fault_gdf.crs != src.crs:
             fault_gdf = fault_gdf.to_crs(src.crs)
 
         line = _extract_single_line(fault_gdf)
-        total_len = line.length
-        center_dist = station * total_len
-        center_pt = line.interpolate(center_dist)
-
-        delta = min(5.0, total_len * 0.05) if total_len > 0 else 1.0
-        p1 = line.interpolate(max(0.0, center_dist - delta))
-        p2 = line.interpolate(min(total_len, center_dist + delta))
-
-        dx = p2.x - p1.x
-        dy = p2.y - p1.y
-        norm_t = np.hypot(dx, dy)
-        if norm_t == 0:
-            raise ValueError("No se pudo determinar la orientación de la traza de falla.")
-
-        tx, ty = dx / norm_t, dy / norm_t
-        nx, ny = ty, -tx
+        center, (tx, ty), (nx, ny) = _profile_frame(line, station * line.length)
 
         azimuth_deg = float((np.degrees(np.arctan2(nx, ny))) % 360.0)
 
-        dist_along = np.arange(-length / 2.0, (length / 2.0) + step, step)
-        offsets_across = np.arange(-width / 2.0, (width / 2.0) + step, step)
+        dist_along = _axis(length, step)
+        offsets_across = _axis(width, step)
         xx, yy = np.meshgrid(dist_along, offsets_across)
 
-        eastings = center_pt.x + xx * nx + yy * tx
-        northings = center_pt.y + xx * ny + yy * ty
+        eastings = center[0] + xx * nx + yy * tx
+        northings = center[1] + xx * ny + yy * ty
 
-        dem_data = src.read(1).astype(float)
-        if src.nodata is not None:
-            dem_data[dem_data == src.nodata] = np.nan
+        cols, rows = _affine_xy(~src.transform, eastings, northings)
+        col0 = max(0, int(np.floor(cols.min() - 0.5)))
+        row0 = max(0, int(np.floor(rows.min() - 0.5)))
+        col1 = min(src.width, int(np.floor(cols.max() - 0.5)) + 2)
+        row1 = min(src.height, int(np.floor(rows.max() - 0.5)) + 2)
+        if col1 <= col0 or row1 <= row0:
+            raise ValueError("La franja no tiene muestras válidas dentro del DEM.")
+        window = Window(col0, row0, col1 - col0, row1 - row0)
+        data = src.read(1, window=window, masked=True).astype(float).filled(np.nan)
+        data = (data * src.scales[0] + src.offsets[0]) * factor
+        profile = _sample_swath(
+            data, rows - row0, cols - col0, dist_along, width, azimuth_deg
+        )
+        profile.unit = "m" if unit_name in ("metre", "meter") else unit_name
+        return profile
 
-        cols, rows = ~src.transform @ (eastings.ravel(), northings.ravel())
-        sampled_z = map_coordinates(
-            dem_data,
-            [rows, cols],
-            order=1,
-            mode="constant",
-            cval=np.nan,
-        ).reshape(xx.shape)
 
-    return SwathProfile(
-        distance=dist_along,
-        mean=np.nanmean(sampled_z, axis=0),
-        median=np.nanmedian(sampled_z, axis=0),
-        std=np.nanstd(sampled_z, axis=0),
-        min=np.nanmin(sampled_z, axis=0),
-        max=np.nanmax(sampled_z, axis=0),
-        width=float(width),
-        azimuth_deg=azimuth_deg,
+def _affine_xy(transform, x, y):
+    """Apply a Rasterio affine to arrays across supported Affine versions."""
+    return (
+        transform.a * x + transform.b * y + transform.c,
+        transform.d * x + transform.e * y + transform.f,
     )

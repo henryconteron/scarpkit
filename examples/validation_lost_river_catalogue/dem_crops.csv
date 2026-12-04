@@ -1,0 +1,31 @@
+profile_id,source_url,status,xres,yres,nodata,col,row,width,height,source_rows,source_cols,sha256
+3,https://opentopography.s3.sdsc.edu/raster/ID19_Bello/ID19_Bello_hh/Lime_Creek_Area_ID_23.tif,downloaded,0.04921628814940234,0.04921628814940234,-32767.0,6704,0,1418,3061,8109,10079,5798e0ab0900c9351e9d1c99b90ca0ccb7c5f70d655df8c769145226e1472a99
+6,https://opentopography.s3.sdsc.edu/raster/ID19_Bello/ID19_Bello_hh/Lime_Creek_Area_ID_23.tif,downloaded,0.04921628814940234,0.04921628814940234,-32767.0,8574,685,720,1691,8109,10079,122dc2c68fd4a7f6b9663bf032c6c3830f614f2a7f5bbe72c55ea478239a0105
+24,https://opentopography.s3.sdsc.edu/raster/ID19_Bello/ID19_Bello_hh/Lime_Creek_Area_ID_24.tif,downloaded,0.04921628814940234,0.04921628814940234,-32767.0,7410,3292,585,1324,8109,10079,198f319c7d9d6c5a299941bfd243906b4cdb3ab5f113df12b8a7cb8cb4ffef62
+29,https://opentopography.s3.sdsc.edu/raster/ID19_Bello/ID19_Bello_hh/Lime_Creek_Area_ID_24.tif,downloaded,0.04921628814940234,0.04921628814940234,-32767.0,9572,4072,507,2031,8109,10079,babbc4a9842201b6095d2629967ed554715cbc0063e862ca9acbf9524b65082e
+31,https://opentopography.s3.sdsc.edu/raster/ID19_Bello/ID19_Bello_hh/Lime_Creek_Area_ID_25.tif,downloaded,0.04921628799528525,0.04921628799528525,-32767.0,497,4393,803,1920,8109,10077,5ccf87a29e4fb8e5bfdf6f9c420098798933d6b9bea385ca509900e54d38f443
+37,,PDF center is 43.44 m from the catalogue position,,,,,,,,,,
+74,,station outside published tile extents,,,,,,,,,,
+128,,station outside published tile extents,,,,,,,,,,
+197,,station outside published tile extents,,,,,,,,,,
+293,,station outside published tile extents,,,,,,,,,,
+338,,station outside published tile extents,,,,,,,,,,
+399,,station outside published tile extents,,,,,,,,,,
+521,,station outside published tile extents,,,,,,,,,,
+576,,station outside published tile extents,,,,,,,,,,
+609,,station outside published tile extents,,,,,,,,,,
+630,,station outside published tile extents,,,,,,,,,,
+655,,station outside published tile extents,,,,,,,,,,
+747,,station outside published tile extents,,,,,,,,,,
+859,https://opentopography.s3.sdsc.edu/raster/ID19_Bello/ID19_Bello_hh/Thousand_Springs_Area_ID_88.tif,downloaded,0.32762299999998507,0.32762299999998507,-3.0,1779,126,96,80,2221,11804,c61731f7c45a3e998e2dc5fb6823eef6640d9b2f8c79a4ada4b9e37b924bbd13
+910,https://opentopography.s3.sdsc.edu/raster/ID19_Bello/ID19_Bello_hh/Thousand_Springs_Area_ID_87.tif,downloaded,0.32762299999999067,0.32762299999999067,-3.0,3680,1353,103,86,2222,11804,c8196c2d7c6492281678426d92e9273d261d81134bbc30b301acb50149a6b2fa
+927,https://opentopography.s3.sdsc.edu/raster/ID19_Bello/ID19_Bello_hh/Thousand_Springs_Area_ID_86.tif,downloaded,0.32762299999999067,0.32762299999999067,-3.0,4467,187,71,61,2222,11804,af5997dc7ce6ecac8ae08d58ad579e44b9c19b9ebd6d87458f78f30a34dc952e
+1063,https://opentopography.s3.sdsc.edu/raster/ID19_Bello/ID19_Bello_hh/Thousand_Springs_Area_ID_83.tif,downloaded,0.32762299999999067,0.32762299999999067,-3.0,9510,2002,375,174,2222,11804,6fc8197198d8430f0f4be0e7a91cd300064dbb1bc74c04f8e42ca05e689050b5
+1124,https://opentopography.s3.sdsc.edu/raster/ID19_Bello/ID19_Bello_hh/Thousand_Springs_Area_ID_81.tif,downloaded,0.32762299999999067,0.32762299999999067,-3.0,11341,1926,102,39,2222,11804,8f268536f200f029b21e1da8467ee32cc559f790c9df639ef9c7b2dd39c87731
+1142,https://opentopography.s3.sdsc.edu/raster/ID19_Bello/ID19_Bello_hh/Thousand_Springs_Area_ID_80.tif,downloaded,0.32762299999999067,0.32762299999999067,-3.0,10851,1162,233,62,2222,11804,8c378d2958e59f1e1e49cc86f0dae6afa2ae78ab6106895baa6bdad5fdca446e
+1262,https://opentopography.s3.sdsc.edu/raster/ID19_Bello/ID19_Bello_hh/Jepson_Canyon_Area_ID_122.tif,downloaded,0.04461414230785469,0.04461414230785469,-32767.0,9236,20321,934,548,21745,12448,ffc15781df1b631940c5e1b29fd36494754d859bd89d6fbcb2600d5bb4ea9fc3
+1268,https://opentopography.s3.sdsc.edu/raster/ID19_Bello/ID19_Bello_hh/Jepson_Canyon_Area_ID_120.tif,downloaded,0.04461414227722833,0.04461414227722833,-32767.0,11286,1152,1162,712,21746,12448,49eb52f4e52dcc06295a50d54f3f8ca42e5c2f9d9c55b8a5c272a42d902c8307
+1277,https://opentopography.s3.sdsc.edu/raster/ID19_Bello/ID19_Bello_hh/Jepson_Canyon_Area_ID_121.tif,downloaded,0.04461414227722833,0.04461414227722833,-32767.0,2544,4637,1925,1032,21746,12448,516c22f2504e195bcd792e230fb1830e81a4d5bc144d1bc4c41f1f185bf0b029
+1283,https://opentopography.s3.sdsc.edu/raster/ID19_Bello/ID19_Bello_hh/Jepson_Canyon_Area_ID_121.tif,downloaded,0.04461414227722833,0.04461414227722833,-32767.0,3474,8017,1732,937,21746,12448,2157b46f1a9cb18db8e615fb639fca76575170411c2d12c7881bec370bce84bf
+1287,https://opentopography.s3.sdsc.edu/raster/ID19_Bello/ID19_Bello_hh/Jepson_Canyon_Area_ID_121.tif,downloaded,0.04461414227722833,0.04461414227722833,-32767.0,4284,9785,2412,1269,21746,12448,a4170f929580c4513606c1040117acb6c972369fcd91ce0fbb7a6e35107559a4
+1291,https://opentopography.s3.sdsc.edu/raster/ID19_Bello/ID19_Bello_hh/Jepson_Canyon_Area_ID_121.tif,downloaded,0.04461414227722833,0.04461414227722833,-32767.0,5310,11921,2119,1126,21746,12448,41acdc3a5aaea9831123d4c3db935ee6cd322dd725f3a3b8ba2c6168b6146fc5

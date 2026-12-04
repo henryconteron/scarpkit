@@ -1,5 +1,6 @@
 import matplotlib.pyplot as plt
 import numpy as np
+
 import scarpkit as sk
 
 # 1. Rutas a tus datos reales (reemplaza con tus archivos locales)

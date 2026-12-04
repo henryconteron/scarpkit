@@ -1,0 +1,13 @@
+[general]
+name=scarpkit
+qgisMinimumVersion=3.34
+qgisMaximumVersion=3.99
+description=Measure and review vertical separation on DEM transects
+version=0.2.0rc2
+author=Henry Patricio Conteron Moreta
+email=
+about=Draw or place a transect, select two surfaces and export a reproducible scarp measurement.
+repository=https://github.com/henryconteron/scarpkit
+tracker=https://github.com/henryconteron/scarpkit/issues
+category=Analysis
+experimental=True
