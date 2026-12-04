@@ -1,5 +1,6 @@
 import numpy as np
 from scipy.special import erf
+
 import scarpkit as sk
 
 # Simulación de un swath profile sobre un escarpe de falla en ladera inclinada

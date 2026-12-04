@@ -11,6 +11,8 @@ __pycache__/
 build/
 develop-eggs/
 dist/
+examples/data/licking_pyosp/
+examples/data/teton_pyosp/
 downloads/
 eggs/
 .eggs/

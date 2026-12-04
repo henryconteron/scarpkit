@@ -1,0 +1,496 @@
+"""Interactive map-to-profile workflow for QGIS."""
+
+import numpy as np
+from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
+from matplotlib.figure import Figure
+from matplotlib.widgets import SpanSelector
+from qgis.core import QgsCsException, QgsMapLayerProxyModel, QgsPointXY
+from qgis.gui import QgsMapLayerComboBox
+from qgis.PyQt.QtCore import Qt, QTimer
+from qgis.PyQt.QtWidgets import (
+    QComboBox,
+    QDockWidget,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .engine import mark_incomplete_coverage, sk
+from .export import export_measurement
+from .raster import ELEVATION_UNITS, raster_info, sample_raster
+
+
+def number(value, minimum=0.0, maximum=100000.0, decimals=3):
+    box = QDoubleSpinBox()
+    box.setDecimals(decimals)
+    box.setRange(minimum, maximum)
+    box.setValue(value)
+    return box
+
+
+class ScarpPanel(QDockWidget):
+    def __init__(self, plugin):
+        super().__init__("scarpkit · Scarp morphometry", plugin.iface.mainWindow())
+        self.setObjectName("ScarpkitMorphometry")
+        self.setMinimumWidth(480)
+        self.plugin = plugin
+        self.selector = None
+        self.swath = self.metrics = self.geometry = None
+        self.windows = {}
+        self.center = None
+
+        content = QWidget()
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setWidget(content)
+        self.setWidget(scroll)
+        layout = QVBoxLayout(content)
+        form = QFormLayout()
+        layout.addLayout(form)
+
+        self.dem = QgsMapLayerComboBox()
+        self.dem.setFilters(QgsMapLayerProxyModel.RasterLayer)
+        self.dem.setAllowEmptyLayer(True, "Select a DEM")
+        self.dem.setLayer(None)
+        self.band = QSpinBox()
+        self.band.setRange(1, 1)
+        form.addRow("DEM", self.dem)
+        dem_units = QHBoxLayout()
+        sampling = QHBoxLayout()
+        self.elevation_unit = QComboBox()
+        self.elevation_unit.addItems(["Confirm unit", *ELEVATION_UNITS])
+        self.width = number(0)
+        self.step = number(1, minimum=0.001)
+        for row, label, field in (
+            (dem_units, "Band", self.band),
+            (dem_units, "Elevation unit", self.elevation_unit),
+            (sampling, "Width (m)", self.width),
+            (sampling, "Step (m)", self.step),
+        ):
+            row.addWidget(QLabel(label))
+            row.addWidget(field)
+        layout.addLayout(dem_units)
+        layout.addLayout(sampling)
+
+        draw_row = QHBoxLayout()
+        draw = QPushButton("Draw transect")
+        draw.clicked.connect(self.draw)
+        self.resample = QPushButton("Resample transect")
+        self.resample.setEnabled(False)
+        self.resample.clicked.connect(self.resample_profile)
+        draw_row.addWidget(draw)
+        draw_row.addWidget(self.resample)
+        layout.addLayout(draw_row)
+
+        self.fault = QgsMapLayerComboBox()
+        self.fault.setFilters(QgsMapLayerProxyModel.LineLayer)
+        self.fault.setAllowEmptyLayer(True, "Optional fault layer")
+        self.fault.setLayer(None)
+        station_form = QFormLayout()
+        station_form.addRow("Fault layer", self.fault)
+        station_row = QHBoxLayout()
+        self.station = number(50, maximum=100, decimals=2)
+        self.length = number(200, minimum=0.001)
+        station_button = QPushButton("Use selected line")
+        station_button.clicked.connect(self.use_fault)
+        for label, field in (
+            ("Station (%)", self.station),
+            ("Length (m)", self.length),
+        ):
+            station_row.addWidget(QLabel(label))
+            station_row.addWidget(field)
+        station_form.addRow(station_row)
+        station_form.addRow(station_button)
+        layout.addLayout(station_form)
+
+        choices = QHBoxLayout()
+        self.selection = QComboBox()
+        for label, value in (
+            ("Drag upper window", "upper"),
+            ("Drag lower window", "lower"),
+            ("Click measurement center", "center"),
+        ):
+            self.selection.addItem(label, value)
+        self.auto_center = QPushButton("Auto center")
+        self.auto_center.clicked.connect(self.use_auto_center)
+        self.method = QComboBox()
+        self.method.addItem("Robust fit", "robust")
+        self.method.addItem("Least squares", "ols")
+        choices.addWidget(self.selection)
+        choices.addWidget(self.auto_center)
+        choices.addWidget(self.method)
+        layout.addLayout(choices)
+
+        review_form = QFormLayout()
+        self.window_shift = number(0)
+        self.window_shift.setSpecialValueText("One sample")
+        self.window_shift.setToolTip("Distance to move each fitting window in the sensitivity check.")
+        review_form.addRow("Window shift (m)", self.window_shift)
+        layout.addLayout(review_form)
+
+        self.figure = Figure(figsize=(6.5, 4.5), layout="constrained")
+        self.graph = FigureCanvasQTAgg(self.figure)
+        self.graph.setMinimumHeight(375)
+        self.graph.mpl_connect("button_press_event", self.graph_clicked)
+        self.graph.mpl_connect("motion_notify_event", self.show_cursor_coverage)
+        self.graph.mpl_connect("axes_leave_event", self.show_cursor_coverage)
+        layout.addWidget(self.graph, stretch=1)
+        self.coverage = QLabel()
+        self.coverage.setWordWrap(True)
+        self.cursor_coverage = QLabel()
+        layout.addWidget(self.coverage)
+        layout.addWidget(self.cursor_coverage)
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
+        self.notes = QLineEdit()
+        self.notes.setPlaceholderText(
+            "Surface correlation, DEM identifier or survey notes"
+        )
+        layout.addWidget(self.notes)
+        self.export = QPushButton("Export measurement")
+        self.export.setEnabled(False)
+        self.export.clicked.connect(self.save)
+        layout.addWidget(self.export)
+
+        self.dem.layerChanged.connect(self.dem_changed)
+        self.band.valueChanged.connect(self.band_changed)
+        self.elevation_unit.currentIndexChanged.connect(self.settings_changed)
+        self.width.valueChanged.connect(self.settings_changed)
+        self.step.valueChanged.connect(self.settings_changed)
+        self.method.currentIndexChanged.connect(self.refresh)
+        self.window_shift.valueChanged.connect(self.refresh)
+        self.selection.currentIndexChanged.connect(self.update_selection)
+        self.set_status("Select a projected DEM and confirm its elevation unit.")
+        self.draw_graph()
+
+    def closeEvent(self, event):
+        self.plugin.cancel_capture()
+        super().closeEvent(event)
+
+    def set_status(self, message, error=False):
+        self.status.setStyleSheet("color:#9f3028;" if error else "")
+        self.status.setText(message)
+
+    def invalidate(self):
+        self.swath = self.metrics = None
+        self.export.setEnabled(False)
+        self.draw_graph()
+
+    def dem_changed(self, layer):
+        self.plugin.cancel_capture()
+        self.plugin.clear_map()
+        self.geometry = None
+        self.resample.setEnabled(False)
+        self.band.setMaximum(max(1, layer.bandCount()) if layer else 1)
+        self.band_changed()
+        if layer is not None:
+            try:
+                _, xy_to_m, _ = raster_info(layer)
+                self.step.setValue(
+                    min(layer.rasterUnitsPerPixelX(), layer.rasterUnitsPerPixelY())
+                    * xy_to_m
+                )
+            except (ValueError, RuntimeError) as exc:
+                self.set_status(str(exc), error=True)
+
+    def band_changed(self):
+        layer = self.dem.currentLayer()
+        index = 0
+        if layer is not None:
+            try:
+                dataset, _, _ = raster_info(layer)
+                unit = (
+                    dataset.GetRasterBand(self.band.value())
+                    .GetUnitType()
+                    .strip()
+                    .lower()
+                )
+                if unit in ("m", "meter", "meters", "metre", "metres"):
+                    index = 1
+                elif unit in ("us survey foot", "us survey feet", "us-ft", "ftus"):
+                    index = 3
+                # Plain "ft" can refer to either foot. Leave it for the user to confirm.
+            except (ValueError, RuntimeError):
+                pass
+        self.elevation_unit.setCurrentIndex(index)
+        self.settings_changed()
+
+    def settings_changed(self):
+        self.invalidate()
+        self.set_status(
+            "Sampling changed. Resample the transect or draw a new one."
+            if self.geometry
+            else "Select a projected DEM and confirm its elevation unit."
+        )
+
+    def validate_inputs(self):
+        if self.dem.currentLayer() is None:
+            raise ValueError("Select a DEM first.")
+        if self.elevation_unit.currentIndex() == 0:
+            raise ValueError("Confirm the elevation unit before sampling.")
+
+    def draw(self):
+        try:
+            self.validate_inputs()
+        except ValueError as exc:
+            self.set_status(str(exc), error=True)
+        else:
+            self.plugin.start_capture()
+
+    def use_fault(self):
+        try:
+            self.validate_inputs()
+            self.plugin.cancel_capture()
+            self.plugin.from_fault_station()
+        except (ValueError, RuntimeError, QgsCsException) as exc:
+            self.set_status(str(exc), error=True)
+
+    def resample_profile(self):
+        if self.geometry is not None:
+            self.load_profile(*self.geometry, preserve_picks=True)
+
+    def load_profile(self, start, end, placement, preserve_picks=False):
+        self.metrics = self.swath = None
+        self.export.setEnabled(False)
+        layer = self.dem.currentLayer()
+        self.plugin.clear_map()
+        self.geometry = (start, end, placement)
+        self.resample.setEnabled(True)
+        if not preserve_picks:
+            self.windows.clear()
+            self.center = None
+        try:
+            self.validate_inputs()
+            transect = self.plugin.transect(start, end)
+            self.swath, self.metadata, self.crs = sample_raster(
+                layer,
+                transect,
+                self.elevation_unit.currentText(),
+                self.band.value(),
+            )
+            self.metadata.update(placement)
+            self.plugin.draw_transect(
+                transect, layer, self.metadata["horizontal_unit_to_m"]
+            )
+        except (ValueError, RuntimeError) as exc:
+            self.swath = None
+            self.draw_graph()
+            self.set_status(str(exc), error=True)
+            return
+        target = (
+            "lower"
+            if "upper" in self.windows and "lower" not in self.windows
+            else "upper"
+        )
+        self.selection.setCurrentIndex(self.selection.findData(target))
+        self.refresh()
+
+    def draw_graph(self):
+        if self.selector is not None:
+            self.selector.disconnect_events()
+            self.selector = None
+        self.figure.clear()
+        self.ax = self.figure.subplots()
+        self.update_coverage()
+        if self.swath is None:
+            self.ax.set_axis_off()
+            self.ax.text(
+                0.5,
+                0.5,
+                "The transect profile will appear here.",
+                ha="center",
+                transform=self.ax.transAxes,
+                color="#596870",
+            )
+        elif self.metrics is not None:
+            sk.plot_scarp(
+                self.swath,
+                self.metrics,
+                self.windows["upper"],
+                self.windows["lower"],
+                ax=self.ax,
+                show_windows=True,
+            )
+        else:
+            self.ax.plot(self.swath.distance, self.swath.mean, color="#045a8d")
+            mark_incomplete_coverage(self.ax, self.swath)
+            if self.ax.collections:
+                self.ax.legend(loc="upper right", fontsize=8)
+            for side, limits in self.windows.items():
+                self.ax.axvspan(
+                    *limits,
+                    color="#387c81" if side == "upper" else "#b47a24",
+                    alpha=0.2,
+                )
+            if self.center is not None:
+                self.ax.axvline(self.center, color="#686868", ls=":")
+            self.ax.set(xlabel="Distance across transect (m)", ylabel="Elevation (m)")
+            self.ax.grid(alpha=0.2)
+        if self.swath is not None:
+            self.selector = SpanSelector(
+                self.ax,
+                self.select_window,
+                "horizontal",
+                useblit=False,
+                button=1,
+                props={"facecolor": "#387c81", "alpha": 0.25},
+            )
+            self.update_selection()
+        self.graph.draw_idle()
+
+    def update_coverage(self):
+        self.show_cursor_coverage()
+        self.coverage.setVisible(self.swath is not None)
+        if self.swath is None:
+            return
+        summary = self.swath.coverage_summary(
+            self.windows.get("upper"), self.windows.get("lower")
+        )
+        profile = summary["regions"]["profile"]
+        requested = summary["requested_samples_per_position"]
+        if not profile["incomplete_positions"]:
+            self.coverage.setStyleSheet("")
+            self.coverage.setText(
+                f"DEM coverage  {requested}/{requested} samples at every position"
+            )
+            return
+        text = (
+            f"Incomplete DEM coverage at {profile['incomplete_positions']}/{profile['positions']} positions "
+            f"· minimum {profile['minimum_valid_samples']}/{requested} samples"
+        )
+        affected = [
+            name.replace("_", " ")
+            for name, region in summary["regions"].items()
+            if name != "profile" and region["incomplete_positions"]
+        ]
+        if affected:
+            text += "\nReview " + ", ".join(affected)
+        self.coverage.setStyleSheet("color:#9f3028;")
+        self.coverage.setText(text)
+
+    def show_cursor_coverage(self, event=None):
+        self.cursor_coverage.setVisible(self.swath is not None)
+        if self.swath is None:
+            return
+        if (
+            event is None
+            or event.inaxes is not self.ax
+            or event.xdata is None
+            or event.name == "axes_leave_event"
+        ):
+            self.cursor_coverage.setText(
+                "Point coverage appears when you move over the profile."
+            )
+            return
+        x = self.swath.distance
+        index = min(int(np.searchsorted(x, event.xdata)), x.size - 1)
+        if index > 0 and abs(x[index - 1] - event.xdata) < abs(x[index] - event.xdata):
+            index -= 1
+        count = self.swath.valid_sample_counts[index]
+        requested = self.swath.requested_samples_per_position
+        self.cursor_coverage.setText(
+            f"At {x[index]:.3f} m · {count}/{requested} valid DEM samples"
+        )
+
+    def update_selection(self):
+        if self.selector is not None:
+            self.selector.set_active(self.selection.currentData() != "center")
+
+    def select_window(self, first, last):
+        side = self.selection.currentData()
+        if side == "center" or first == last:
+            return
+        self.windows[side] = (first, last)
+        if side == "upper" and "lower" not in self.windows:
+            self.selection.setCurrentIndex(self.selection.findData("lower"))
+        QTimer.singleShot(0, self.refresh)
+
+    def graph_clicked(self, event):
+        if (
+            self.swath is not None
+            and event.inaxes is self.ax
+            and event.button == 1
+            and self.selection.currentData() == "center"
+        ):
+            self.center = event.xdata
+            QTimer.singleShot(0, self.refresh)
+
+    def use_auto_center(self):
+        self.center = None
+        self.refresh()
+
+    def refresh(self):
+        self.metrics = None
+        self.export.setEnabled(False)
+        if self.swath is None:
+            return
+        if len(self.windows) < 2:
+            side = "lower" if "upper" in self.windows else "upper"
+            self.set_status(f"Drag across the {side} surface in the profile.")
+        else:
+            try:
+                self.metrics = sk.measure_scarp(
+                    self.swath.distance,
+                    self.swath.mean,
+                    self.windows["upper"],
+                    self.windows["lower"],
+                    self.center,
+                    method=self.method.currentData(),
+                    window_shift=self.window_shift.value() or None,
+                )
+            except ValueError as exc:
+                self.set_status(str(exc), error=True)
+            else:
+                self.export.setEnabled(True)
+                self.set_status(
+                    "Review the projected lines and the sensitivity range before exporting."
+                )
+        self.draw_graph()
+
+    def save(self):
+        if self.metrics is None:
+            return
+        parent = QFileDialog.getExistingDirectory(
+            self, "Choose a folder for the measurement"
+        )
+        if not parent:
+            return
+        try:
+            destination = self.export_to(parent)
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.set_status(f"Could not export. {exc}", error=True)
+        else:
+            self.set_status(f"Saved to {destination}")
+
+    def export_to(self, parent):
+        metadata = self.metadata.copy()
+        # x=0 is the midpoint of the exported line. Store the chosen center in map units too.
+        start, end, _ = self.geometry
+        point = (QgsPointXY(*start), QgsPointXY(*end))
+        station = 0.5 + self.metrics.scarp_center / metadata["length_m"]
+        metadata["projection_center"] = [
+            point[0].x() + station * (point[1].x() - point[0].x()),
+            point[0].y() + station * (point[1].y() - point[0].y()),
+        ]
+        return export_measurement(
+            parent,
+            self.swath,
+            metadata,
+            self.crs,
+            self.metrics,
+            self.windows["upper"],
+            self.windows["lower"],
+            center=self.center,
+            notes=self.notes.text(),
+            window_shift=self.window_shift.value() or None,
+        )

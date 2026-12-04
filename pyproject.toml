@@ -1,20 +1,21 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "scarpkit"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Python library for fault scarp morphometry and swath profile analysis."
 readme = "README.md"
 requires-python = ">=3.9"
-license = { file = "LICENSE" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     { name = "Henry Patricio Conteron Moreta" }
 ]
 keywords = ["geomorphology", "tectonics", "fault-scarp", "dem", "paleoseismology"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Science/Research",
     "Topic :: Scientific/Engineering :: GIS",
     "Programming Language :: Python :: 3",
@@ -38,3 +39,10 @@ dev = [
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.dynamic]
+version = {attr = "scarpkit.__version__"}
+
+[project.urls]
+Repository = "https://github.com/henryconteron/scarpkit"
+Issues = "https://github.com/henryconteron/scarpkit/issues"
