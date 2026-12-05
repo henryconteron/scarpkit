@@ -1,12 +1,14 @@
 """Interactive map-to-profile workflow for QGIS."""
 
+import json
+
 import numpy as np
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from matplotlib.widgets import SpanSelector
-from qgis.core import QgsCsException, QgsMapLayerProxyModel, QgsPointXY
+from qgis.core import QgsCsException, QgsMapLayerProxyModel, QgsPointXY, QgsProject
 from qgis.gui import QgsMapLayerComboBox
-from qgis.PyQt.QtCore import Qt, QTimer
+from qgis.PyQt.QtCore import QSignalBlocker, Qt, QTimer
 from qgis.PyQt.QtWidgets import (
     QComboBox,
     QDockWidget,
@@ -14,8 +16,10 @@ from qgis.PyQt.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -26,6 +30,13 @@ from qgis.PyQt.QtWidgets import (
 from .engine import mark_incomplete_coverage, sk
 from .export import export_measurement
 from .raster import ELEVATION_UNITS, raster_info, sample_raster
+from .review import (
+    Interpretation,
+    ProfileReview,
+    compare_interpretations,
+    edit_evidence,
+)
+from .session import ARRAYS, OPTIONS, read_session, save_session
 
 
 def number(value, minimum=0.0, maximum=100000.0, decimals=3):
@@ -46,6 +57,10 @@ class ScarpPanel(QDockWidget):
         self.swath = self.metrics = self.geometry = None
         self.windows = {}
         self.center = None
+        self._missing_fault_id = ""
+        self.profiles = {}
+        self.profile_key = None
+        self.review = None
 
         content = QWidget()
         scroll = QScrollArea()
@@ -54,6 +69,18 @@ class ScarpPanel(QDockWidget):
         scroll.setWidget(content)
         self.setWidget(scroll)
         layout = QVBoxLayout(content)
+        session_row = QHBoxLayout()
+        self.open_session_button = QPushButton("Open session…")
+        self.save_session_button = QPushButton("Save session…")
+        self.open_session_button.clicked.connect(self.open_session_dialog)
+        self.save_session_button.clicked.connect(self.save_session_dialog)
+        self.save_session_button.setEnabled(False)
+        session_row.addWidget(self.open_session_button)
+        session_row.addWidget(self.save_session_button)
+        layout.addLayout(session_row)
+        self.profile_list = QComboBox()
+        self.profile_list.activated[int].connect(self.activate_profile)
+        layout.addWidget(self.profile_list)
         form = QFormLayout()
         layout.addLayout(form)
 
@@ -95,6 +122,7 @@ class ScarpPanel(QDockWidget):
         self.fault.setFilters(QgsMapLayerProxyModel.LineLayer)
         self.fault.setAllowEmptyLayer(True, "Optional fault layer")
         self.fault.setLayer(None)
+        self.fault.layerChanged.connect(self.fault_changed)
         station_form = QFormLayout()
         station_form.addRow("Fault layer", self.fault)
         station_row = QHBoxLayout()
@@ -135,6 +163,32 @@ class ScarpPanel(QDockWidget):
         self.window_shift.setSpecialValueText("One sample")
         self.window_shift.setToolTip("Distance to move each fitting window in the sensitivity check.")
         review_form.addRow("Window shift (m)", self.window_shift)
+        self.surface_tolerance = number(0, decimals=6)
+        self.surface_tolerance.setSpecialValueText("Off")
+        self.surface_tolerance.setToolTip(
+            "Flag a surface when the two half-window fits and full-window fit "
+            "disagree at the chosen center by more than this distance."
+        )
+        review_form.addRow("Surface review tolerance (m)", self.surface_tolerance)
+        self.elevation_sigma = number(0, decimals=6)
+        self.correlation_length = number(0, decimals=6)
+        for label, field in (
+            ("Profile error SD (m)", self.elevation_sigma),
+            ("Correlation length (m)", self.correlation_length),
+        ):
+            field.setSpecialValueText("Off")
+            field.setToolTip(
+                "Set both spatial error parameters from the study's profile error model. "
+                "Record their source in the notes."
+            )
+            review_form.addRow(label, field)
+        self.center_sigma = number(0, decimals=6)
+        self.center_sigma.setSpecialValueText("Fixed")
+        self.center_sigma.setToolTip(
+            "Independent normal center SD. Select a center explicitly, supply the "
+            "spatial error parameters and record the position uncertainty source."
+        )
+        review_form.addRow("Center SD (m)", self.center_sigma)
         layout.addLayout(review_form)
 
         self.figure = Figure(figsize=(6.5, 4.5), layout="constrained")
@@ -153,10 +207,20 @@ class ScarpPanel(QDockWidget):
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         self.notes = QLineEdit()
-        self.notes.setPlaceholderText(
-            "Surface correlation, DEM identifier or survey notes"
-        )
+        self.notes.textChanged.connect(self.save_notes)
+        self.notes.setPlaceholderText("Additional notes")
         layout.addWidget(self.notes)
+        evidence_row = QHBoxLayout()
+        self.evidence_button = QPushButton("Evidence…")
+        self.evidence_button.clicked.connect(self.document_evidence)
+        self.keep_button = QPushButton("Keep as alternative…")
+        self.keep_button.clicked.connect(self.keep_alternative)
+        self.compare_button = QPushButton("Compare…")
+        self.compare_button.clicked.connect(self.show_comparison)
+        for button in (self.evidence_button, self.keep_button, self.compare_button):
+            evidence_row.addWidget(button)
+        layout.addLayout(evidence_row)
+        self.update_review_controls()
         self.export = QPushButton("Export measurement")
         self.export.setEnabled(False)
         self.export.clicked.connect(self.save)
@@ -169,6 +233,10 @@ class ScarpPanel(QDockWidget):
         self.step.valueChanged.connect(self.settings_changed)
         self.method.currentIndexChanged.connect(self.refresh)
         self.window_shift.valueChanged.connect(self.refresh)
+        self.surface_tolerance.valueChanged.connect(self.refresh)
+        self.elevation_sigma.valueChanged.connect(self.refresh)
+        self.correlation_length.valueChanged.connect(self.refresh)
+        self.center_sigma.valueChanged.connect(self.refresh)
         self.selection.currentIndexChanged.connect(self.update_selection)
         self.set_status("Select a projected DEM and confirm its elevation unit.")
         self.draw_graph()
@@ -181,8 +249,16 @@ class ScarpPanel(QDockWidget):
         self.status.setStyleSheet("color:#9f3028;" if error else "")
         self.status.setText(message)
 
+    def fault_changed(self):
+        self._missing_fault_id = ""
+
     def invalidate(self):
+        self.remember_profile()
+        self.profile_key = None
         self.swath = self.metrics = None
+        self.review = None
+        self.notes.clear()
+        self.update_review_controls()
         self.export.setEnabled(False)
         self.draw_graph()
 
@@ -260,7 +336,12 @@ class ScarpPanel(QDockWidget):
             self.load_profile(*self.geometry, preserve_picks=True)
 
     def load_profile(self, start, end, placement, preserve_picks=False):
+        self.remember_profile()
+        self.profile_key = None
         self.metrics = self.swath = None
+        self.review = None
+        self.notes.clear()
+        self.update_review_controls()
         self.export.setEnabled(False)
         layer = self.dem.currentLayer()
         self.plugin.clear_map()
@@ -280,13 +361,36 @@ class ScarpPanel(QDockWidget):
             )
             self.metadata.update(placement)
             self.plugin.draw_transect(
-                transect, layer, self.metadata["horizontal_unit_to_m"]
+                transect, self.crs, self.metadata["horizontal_unit_to_m"]
             )
         except (ValueError, RuntimeError) as exc:
             self.swath = None
             self.draw_graph()
             self.set_status(str(exc), error=True)
             return
+        # Restore the interpretation paired with these raster bytes and sampling geometry.
+        profile_key = (layer.source(), json.dumps(self.metadata, sort_keys=True))
+        if profile_key in self.profiles:
+            archived = self.profiles[profile_key]["swath"]
+            same_samples = (
+                archived.requested_samples_per_position == self.swath.requested_samples_per_position
+                and all(
+                    np.array_equal(getattr(archived, field), getattr(self.swath, field), equal_nan=True)
+                    for field in ARRAYS
+                )
+            )
+            self.restore_profile(list(self.profiles).index(profile_key))
+            if not same_samples:
+                self.set_status(
+                    "Resampling differs from the saved samples. Showing the archived profile and its interpretations.",
+                    error=True,
+                )
+            return
+        if not preserve_picks:
+            self._missing_fault_id = ""
+        self.profile_key = profile_key
+        self.review = ProfileReview()
+        self.notes.setText(self.review.notes)
         target = (
             "lower"
             if "upper" in self.windows and "lower" not in self.windows
@@ -294,6 +398,8 @@ class ScarpPanel(QDockWidget):
         )
         self.selection.setCurrentIndex(self.selection.findData(target))
         self.refresh()
+        self.remember_profile()
+        self.update_profile_list()
 
     def draw_graph(self):
         if self.selector is not None:
@@ -413,7 +519,7 @@ class ScarpPanel(QDockWidget):
         self.windows[side] = (first, last)
         if side == "upper" and "lower" not in self.windows:
             self.selection.setCurrentIndex(self.selection.findData("lower"))
-        QTimer.singleShot(0, self.refresh)
+        self.schedule_refresh()
 
     def graph_clicked(self, event):
         if (
@@ -423,7 +529,14 @@ class ScarpPanel(QDockWidget):
             and self.selection.currentData() == "center"
         ):
             self.center = event.xdata
-            QTimer.singleShot(0, self.refresh)
+            self.schedule_refresh()
+
+    def schedule_refresh(self):
+        # Invalidate results before yielding to Qt for the plot redraw.
+        self.metrics = None
+        self.export.setEnabled(False)
+        self.update_review_controls()
+        QTimer.singleShot(0, self.refresh)
 
     def use_auto_center(self):
         self.center = None
@@ -440,13 +553,7 @@ class ScarpPanel(QDockWidget):
         else:
             try:
                 self.metrics = sk.measure_scarp(
-                    self.swath.distance,
-                    self.swath.mean,
-                    self.windows["upper"],
-                    self.windows["lower"],
-                    self.center,
-                    method=self.method.currentData(),
-                    window_shift=self.window_shift.value() or None,
+                    self.swath.distance, self.swath.mean, **self.measurement_parameters()
                 )
             except ValueError as exc:
                 self.set_status(str(exc), error=True)
@@ -455,7 +562,163 @@ class ScarpPanel(QDockWidget):
                 self.set_status(
                     "Review the projected lines and the sensitivity range before exporting."
                 )
+        self.update_review_controls()
         self.draw_graph()
+
+    def measurement_parameters(self):
+        return {
+            "upper_range": self.windows.get("upper"),
+            "lower_range": self.windows.get("lower"),
+            "scarp_center": self.center,
+            "method": self.method.currentData(),
+            "window_shift": self.window_shift.value() or None,
+            "elevation_sigma": self.elevation_sigma.value() or None,
+            "correlation_length": self.correlation_length.value() or None,
+            "center_sigma": self.center_sigma.value() or None,
+            "surface_tolerance": self.surface_tolerance.value() or None,
+        }
+
+    def update_review_controls(self):
+        count = len(self.review.alternatives) if self.review is not None else 0
+        self.evidence_button.setEnabled(self.review is not None)
+        self.keep_button.setEnabled(self.metrics is not None)
+        self.compare_button.setEnabled(count > 0)
+        self.compare_button.setText(f"Compare ({count})…" if count else "Compare…")
+
+    def document_evidence(self):
+        evidence = edit_evidence(self, self.review.evidence, self.metadata)
+        if evidence is not None:
+            self.review.evidence = evidence
+
+    def save_notes(self, text):
+        if self.review is not None:
+            self.review.notes = text
+
+    def keep_alternative(self):
+        name, accepted = QInputDialog.getText(self, "Keep interpretation", "Name")
+        name = name.strip()
+        if not accepted:
+            return
+        taken = {alternative.name.casefold() for alternative in self.review.alternatives}
+        if not name or name.casefold() in taken | {"current"}:
+            self.set_status("Enter a distinct name for the interpretation.", error=True)
+            return
+        self.review.alternatives.append(Interpretation(
+            name, self.measurement_parameters(), self.metrics,
+            self.review.evidence.copy(), self.notes.text(),
+        ))
+        self.update_review_controls()
+        self.set_status("Interpretation kept for this profile. Export to archive it.")
+
+    def show_comparison(self):
+        compare_interpretations(self, self.metrics, self.review.alternatives)
+
+    def remember_profile(self):
+        if self.profile_key is None or self.swath is None:
+            return
+        self.profiles[self.profile_key] = {
+            "source": self.profile_key[0], "sampling": self.metadata, "swath": self.swath,
+            "crs": self.crs, "parameters": self.measurement_parameters(), "review": self.review,
+            "selection": self.selection.currentData(), "station_percent": self.station.value(),
+            "setup_length": self.length.value(),
+            "fault_id": self.fault.currentLayer().id() if self.fault.currentLayer() else self._missing_fault_id,
+        }
+
+    def update_profile_list(self):
+        blocker = QSignalBlocker(self.profile_list)
+        self.profile_list.clear()
+        for i, state in enumerate(self.profiles.values(), 1):
+            meta = state["sampling"]
+            self.profile_list.addItem(f"{i}. {meta['dem_file']} · {meta['width_m']:g} m wide")
+        if self.profile_key in self.profiles:
+            self.profile_list.setCurrentIndex(list(self.profiles).index(self.profile_key))
+        self.save_session_button.setEnabled(bool(self.profiles))
+        del blocker
+
+    def activate_profile(self, index):
+        self.remember_profile()
+        self.restore_profile(index)
+
+    def restore_profile(self, index):
+        key = list(self.profiles)[index]
+        state = self.profiles[key]
+        meta, params = state["sampling"], state["parameters"]
+        layer = next((layer for layer in QgsProject.instance().mapLayers().values()
+                      if layer.isValid() and layer.source() == state["source"]
+                      and layer.crs() == state["crs"] and hasattr(layer, "bandCount")
+                      and layer.bandCount() >= meta["elevation_band"]), None)
+        self.plugin.cancel_capture()
+        widgets = [self.dem, self.band, self.elevation_unit, self.width, self.step, self.method,
+                   self.selection, self.station, self.length, self.fault, self.notes,
+                   *(getattr(self, name) for name in OPTIONS)]
+        blockers = [QSignalBlocker(widget) for widget in widgets]
+        self.dem.setLayer(layer)
+        fault = QgsProject.instance().mapLayer(state["fault_id"])
+        self.fault.setLayer(fault)
+        self._missing_fault_id = state["fault_id"] if fault is None else ""
+        self.band.setMaximum(layer.bandCount() if layer else meta["elevation_band"])
+        self.band.setValue(meta["elevation_band"])
+        self.elevation_unit.setCurrentText(meta["vertical_input_unit"])
+        self.width.setValue(meta["width_m"])
+        self.step.setValue(meta["requested_step_m"])
+        self.station.setValue(state["station_percent"])
+        self.length.setValue(state["setup_length"])
+        self.method.setCurrentIndex(self.method.findData(params["method"]))
+        for name in OPTIONS:
+            getattr(self, name).setValue(params.get(name) or 0)
+        self.selection.setCurrentIndex(self.selection.findData(state["selection"]))
+        self.windows = {side: tuple(params[side + "_range"]) for side in ("upper", "lower")
+                        if params.get(side + "_range") is not None}
+        self.center = params.get("scarp_center")
+        self.profile_key, self.metadata = key, meta
+        self.review, self.swath, self.crs = state["review"], state["swath"], state["crs"]
+        self.notes.setText(self.review.notes)
+        del blockers
+        placement = {k: meta[k] for k in ("placement", "fault_layer", "fault_feature_id",
+                     "station_fraction", "station_chainage_m") if k in meta}
+        self.geometry = (meta["start"], meta["end"], placement)
+        self.resample.setEnabled(layer is not None)
+        self.plugin.draw_transect(self.plugin.transect(*self.geometry[:2]), self.crs, meta["horizontal_unit_to_m"])
+        self.refresh()
+        self.update_profile_list()
+
+    def save_session_to(self, path):
+        self.remember_profile()
+        keys = list(self.profiles)
+        if not keys:
+            raise ValueError("Sample a profile first.")
+        active = keys.index(self.profile_key) if self.profile_key in keys else max(0, self.profile_list.currentIndex())
+        save_session(path, self.profiles.values(), active)
+
+    def save_session_dialog(self):
+        path, _ = QFileDialog.getSaveFileName(self, "Save scarpkit session", "session.scarpkit.json", "JSON (*.json)")
+        if path:
+            try:
+                self.save_session_to(path)
+                self.set_status(f"Saved session to {path}")
+            except (OSError, ValueError) as exc:
+                self.set_status(str(exc), error=True)
+
+    def open_session_from(self, path, confirm=False):
+        states, active = read_session(path)
+        profiles = {(s["source"], json.dumps(s["sampling"], sort_keys=True)): s for s in states}
+        if len(profiles) != len(states):
+            raise ValueError("Duplicate profile identifiers in session.")
+        if confirm and self.profiles and QMessageBox.question(
+            self, "Open session", "Replace the profiles currently in this panel?",
+            QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel,
+        ) != QMessageBox.Yes:
+            return
+        self.profiles = profiles
+        self.restore_profile(active)
+
+    def open_session_dialog(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Open session or QGIS measurement", "", "JSON (*.json)")
+        if path:
+            try:
+                self.open_session_from(path, confirm=True)
+            except (OSError, KeyError, ValueError, TypeError, IndexError, OverflowError) as exc:
+                self.set_status(f"Could not open session. {exc}", error=True)
 
     def save(self):
         if self.metrics is None:
@@ -473,6 +736,8 @@ class ScarpPanel(QDockWidget):
             self.set_status(f"Saved to {destination}")
 
     def export_to(self, parent):
+        if self.metrics is None or self.review is None:
+            raise ValueError("Choose valid fitting windows and a center before exporting.")
         metadata = self.metadata.copy()
         # x=0 is the midpoint of the exported line. Store the chosen center in map units too.
         start, end, _ = self.geometry
@@ -493,4 +758,6 @@ class ScarpPanel(QDockWidget):
             center=self.center,
             notes=self.notes.text(),
             window_shift=self.window_shift.value() or None,
+            evidence=self.review.evidence,
+            alternatives=self.review.alternatives,
         )

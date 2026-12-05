@@ -25,7 +25,9 @@ def test_plot_scarp_saves_figure(tmp_path):
         valid_sample_counts=np.where((x >= 20) & (x <= 25), 3, 5),
         requested_samples_per_position=5,
     )
-    metrics = sk.measure_scarp(x, z, upper_range=(-45, -15), lower_range=(15, 45))
+    metrics = sk.measure_scarp(x, z, upper_range=(-45, -15), lower_range=(15, 45),
+                             elevation_sigma=0.1, correlation_length=4,
+                             scarp_center=0, center_sigma=1, surface_tolerance=0.2)
 
     out_pdf = tmp_path / "scarp_figure.pdf"
     fig, ax = sk.plot_scarp(
@@ -42,6 +44,9 @@ def test_plot_scarp_saves_figure(tmp_path):
     assert out_pdf.stat().st_size > 0
     assert "ft (1 SE)" in ax.texts[-1].get_text()
     assert "Window shifts (9/9)" in ax.texts[-1].get_text()
+    assert "Spatial model SD:" in ax.texts[-1].get_text()
+    assert "Spatial + center model SD:" in ax.texts[-1].get_text()
+    assert "Surface halves (tolerance 0.2 ft)" in ax.texts[-1].get_text()
     assert "Incomplete coverage in lower window" in ax.texts[-1].get_text()
     coverage = next(
         c for c in ax.collections if c.get_label() == "Incomplete DEM coverage"

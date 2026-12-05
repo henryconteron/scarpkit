@@ -82,7 +82,7 @@ def longitudinal_context(src, dem, line, station, offsets, spacing):
     chainages = station + indices * spacing
     summary = np.full((chainages.size, 5), np.nan)
     for i, chainage in enumerate(chainages):
-        center, _, normal = _profile_frame(line, chainage)
+        center, _, normal = _profile_frame(line, chainage, src.crs.linear_units_factor[1])
         points = center + offsets[:, None] * normal
         rows, cols = rowcol(src.transform, points[:, 0], points[:, 1])
         rows, cols = np.asarray(rows), np.asarray(cols)
@@ -127,7 +127,7 @@ def draw_case(case, axes):
             traces = traces.set_crs(case.crs)
         line = _extract_single_line(traces.to_crs(src.crs))
         station = 0.5 * line.length
-        center, tangent, normal = _profile_frame(line, station)
+        center, tangent, normal = _profile_frame(line, station, src.crs.linear_units_factor[1])
         dem = (
             src.read(1, masked=True).astype(float).filled(np.nan) * src.scales[0]
             + src.offsets[0]

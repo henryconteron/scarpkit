@@ -166,4 +166,5 @@ def sample_raster(layer, transect, elevation_unit, band_number=1):
         "aggregation": "mean",
         "interpolation": "bilinear at cell centers, valid support required",
     }
+    metadata["pixel_size_m"] = [size * xy_to_m for size in metadata["pixel_size"]]
     return swath, metadata, crs

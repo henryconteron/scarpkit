@@ -9,7 +9,26 @@ Complemento de escritorio para obtener un perfil transversal a partir de un DEM 
 3. Añade un GeoTIFF con CRS proyectado. En el panel elige el DEM y confirma la unidad de elevación según la fuente. El programa convierte distancias y elevaciones a metros. **Width** es el ancho total de la franja. Con ancho cero se muestrea una línea. **Step** es el espaciado máximo en ambos ejes.
 4. Pulsa **Draw transect** y marca los dos extremos en el mapa. El primero corresponde a las distancias negativas del perfil. Para una sección perpendicular a una falla, selecciona una entidad lineal en QGIS, indica **Fault layer**, **Station (%)** y **Length (m)** y pulsa **Use selected line**. La estación se mide desde el inicio de la línea.
 5. Arrastra primero sobre la superficie superior y luego sobre la inferior. En el selector de la gráfica puedes volver a dibujar cualquiera de las ventanas. Usa **Click measurement center** para fijar el centro o **Auto center** para que el ajuste lo estime. La figura muestra las ventanas, las rectas, la flecha de separación y los avisos. Puedes elegir ajuste robusto o mínimos cuadrados.
-6. Escribe la procedencia y la interpretación de las superficies y pulsa **Export measurement**. Cada exportación crea una carpeta nueva con `transect.gpkg`, `profile.csv`, `profile.pdf` y `measurement.json`. El JSON registra el CRS, los extremos, la banda, la unidad vertical original, los parámetros y la versión del cálculo. El SHA-256 de la ventana usa celdas en orden de fila, Float64 little endian, con datos inválidos normalizados a NaN, antes de escala y conversión. Conserva el identificador y el datum vertical del DEM en las notas.
+6. Abre **Evidence…** para registrar cómo correlacionaste las superficies, qué sustenta el centro elegido, la procedencia del modelo de elevación, su datum vertical y los controles o limitaciones de calidad. El formulario muestra el tamaño de celda del ráster cargado y el espaciado solicitado para muestrear el perfil. Los campos son opcionales y se guardan en el JSON.
+7. Pulsa **Export measurement**. Cada exportación crea una carpeta nueva con `transect.gpkg`, `profile.csv`, `profile.pdf` y `measurement.json`. El JSON registra el CRS, los extremos, la banda, la unidad vertical original, el tamaño de celda en metros, los parámetros y la versión del cálculo. El SHA-256 de la ventana usa celdas en orden de fila, Float64 little endian, con datos inválidos normalizados a NaN, antes de escala y conversión.
+
+## Guardar y reabrir la sesión
+
+Pulsa **Save session…** para guardar todos los perfiles muestreados en un archivo `*.scarpkit.json`. Puedes guardar mientras eliges las ventanas. Se incluyen las muestras, la cobertura, la geometría y su CRS, las ventanas y el centro, los ajustes de medición, las notas, la evidencia y las alternativas de cada perfil. El archivo registra la versión del programa y las rutas locales de los DEM. Si compartes la sesión, esas rutas también se comparten.
+
+Pulsa **Open session…** y selecciona el archivo. El panel recupera el perfil activo. El selector superior permite volver a los demás perfiles y seguir editándolos. Las mediciones se recalculan con la versión instalada. Puedes revisar, editar y exportar las muestras archivadas aunque el DEM ya no esté disponible. Para remuestrear, carga el DEM original en el proyecto desde su ruta y vuelve a seleccionar el perfil de la sesión.
+
+Al volver a un transecto ya muestreado con el mismo DEM, geometría y parámetros de muestreo, el panel recupera sus propias ventanas, centro y alternativas. Si el remuestreo devuelve valores distintos pese a coincidir el origen y los metadatos, el panel avisa y muestra las muestras archivadas con sus interpretaciones.
+
+También puedes abrir una exportación anterior de QGIS seleccionando `measurement.json` con su `profile.csv` original en la misma carpeta. El complemento verifica el contenido del CSV y recupera la medición como una sesión de un perfil. Usa **Save session…** para conservar las ediciones. El proyecto QGIS conserva por separado las capas y su simbología.
+
+## Comparar interpretaciones en el mismo perfil
+
+Selecciona otra combinación geológicamente plausible de ventanas, centro o ajuste y registra su justificación en **Evidence…**. Pulsa **Keep as alternative…** y asigna un nombre. El complemento guarda una copia de esa medición y su evidencia. Vuelve a las selecciones y a la evidencia que quieres presentar como principales. **Compare…** muestra la separación, el error estándar del ajuste y el centro de cada interpretación. La amplitud de la tabla describe los escenarios escogidos.
+
+Las alternativas se conservan durante la sesión del complemento para cada perfil muestreado. Cambiar el ancho, el paso o las cotas del DEM produce un perfil distinto. **Export measurement** archiva las alternativas en `measurement.json` junto con su evidencia, cobertura y parámetros. La figura y la geometría exportadas muestran la medición activa. Puedes repetir cada alternativa usando `measure_scarp(**report["profile"], **alternative["parameters"])`, donde `alternative` es una entrada de `report["interpretations"]["alternatives"]`.
+
+Desde `0.2.0rc3.dev5`, las notas se conservan por perfil junto con su evidencia. La revisión de sesión identifica también la ubicación del archivo DEM, para distinguir levantamientos con nombres iguales. Cambiar las ventanas o el centro desactiva inmediatamente el guardado y la exportación del resultado anterior mientras se recalcula la medición.
 
 ## Alcance actual
 
@@ -19,9 +38,15 @@ Cada recuento describe puntos de muestreo interpolados. Varias muestras pueden c
 
 **Window shift (m)** permite cambiar la distancia que se desplaza cada ventana al revisar la sensibilidad. **One sample** usa el espaciado del perfil. El desplazamiento de revisión afecta el rango y los avisos. La separación nominal conserva las ventanas originales y el centro elegido.
 
-El panel admite una sección activa y crea una carpeta por exportación. Para comparar mediciones, añade los GeoPackage exportados a un proyecto de QGIS.
+En la versión de desarrollo, **Profile error SD (m)** y **Correlation length (m)** activan un modelo exponencial de errores de elevación correlacionados. Configura ambos a partir del modelo de error del perfil y registra su fuente en las notas. El PDF muestra la desviación espacial, el JSON conserva los parámetros y el GeoPackage incorpora sus valores. Ambos en **Off** desactivan el modelo. La propagación considera las superficies y el centro fijos. [Matemáticas y pruebas](../docs/spatial-uncertainty.md)
+
+Para comparar transectos distintos en el mapa, añade los GeoPackage exportados a un proyecto de QGIS.
+
+**Surface review tolerance (m)** activa una comparación entre las proyecciones de las dos mitades y el ajuste completo de cada ventana. El complemento indica el flanco sensible y las mitades con muestras insuficientes. La tolerancia se guarda en JSON y GeoPackage. [Método y uso](../docs/surface-review.md)
 
 ## Prueba con QGIS
+
+La versión de desarrollo también ofrece **Center SD (m)**. Requiere un centro elegido explícitamente y los parámetros del modelo espacial. La posición se modela como normal e independiente de los errores de elevación. El PDF y el JSON informan la desviación combinada y los avisos geométricos. **Fixed** mantiene la posición fija. Registra la procedencia de la desviación en las notas. [Ecuaciones, hipótesis y simulación](../docs/center-uncertainty.md)
 
 Puedes practicar con el [DEM real de Lost River y su referencia archivada](../examples/data/lost_river_demo/README.md). La guía identifica el depósito, la licencia, los parámetros y el valor esperado de aproximadamente 0,45 m. Si reconstruyes `dist/lost_river_demo.zip`, pasa su ruta mediante la variable `SCARPKIT_LOST_RIVER_DEMO` para comprobar también el caso publicado en QGIS.
 

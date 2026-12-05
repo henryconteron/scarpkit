@@ -127,12 +127,12 @@ def _elevation_factor(tag, requested, horizontal_to_m):
     return factors[unit] / horizontal_to_m
 
 
-def _profile_frame(line: LineString, chainage: float):
-    """Center and local tangent at an absolute distance along the original line."""
+def _profile_frame(line: LineString, chainage: float, horizontal_to_m: float = 1.0):
+    """Local tangent using a half-span of min(5 m, 5% of line length)."""
     if not np.isfinite(line.length) or line.length <= 0:
         raise ValueError("La traza debe tener longitud positiva y finita.")
     center = line.interpolate(chainage)
-    delta = min(5.0, line.length * 0.05)
+    delta = min(5.0 / horizontal_to_m, line.length * 0.05)
     p1 = line.interpolate(max(0.0, chainage - delta))
     p2 = line.interpolate(min(line.length, chainage + delta))
     tangent = np.array([p2.x - p1.x, p2.y - p1.y])
@@ -206,6 +206,8 @@ def extract_swath(
     elevation_unit declara la unidad de la banda después de aplicar escala y
     offset. Se convierte a la unidad horizontal. Sin etiqueta se asume la unidad
     del CRS y se avisa. Usa 'crs' para confirmar esa unidad explícitamente.
+    La orientación local usa puntos a ambos lados de la estación, a una distancia
+    de min(5 m, 5% de la longitud de la traza), recortada en sus extremos.
     """
     try:
         import geopandas as gpd
@@ -244,7 +246,9 @@ def extract_swath(
             fault_gdf = fault_gdf.to_crs(src.crs)
 
         line = _extract_single_line(fault_gdf)
-        center, (tx, ty), (nx, ny) = _profile_frame(line, station * line.length)
+        center, (tx, ty), (nx, ny) = _profile_frame(
+            line, station * line.length, horizontal_to_m
+        )
 
         azimuth_deg = float((np.degrees(np.arctan2(nx, ny))) % 360.0)
 

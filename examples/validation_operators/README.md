@@ -55,4 +55,6 @@ python examples/validation_operators/window_review.py dist/validation/nura dist/
 
 ## Recepción de las pruebas humanas
 
+La simulación documentada incluye cinco reglas de interpretación y trazado en Nura y Lost River. Sus medidas, abstenciones, avisos y repetición en QGIS permiten diseñar la prueba humana con ejemplos de acuerdo y discrepancia. [Protocolo ejecutado y resultados](SIMULATION.md)
+
 Cada operador devuelve una carpeta con su código y los archivos que indica la guía del ZIP. Reúne las carpetas bajo un mismo directorio. Ejecuta `python examples/validation_operators/score.py ruta/al/directorio`. El programa verifica la geometría ensayada y reproduce cada cálculo antes de tabular resultados. Informa los casos ausentes, los abstenidos, las diferencias frente a los controles y las diferencias entre pares de operadores. Las comparaciones entre personas quedan pendientes hasta recibir sus mediciones.

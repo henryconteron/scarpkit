@@ -59,14 +59,14 @@ class ScarpPlugin:
         self.line_band.reset(QgsWkbTypes.LineGeometry)
         self.swath_band.reset(QgsWkbTypes.PolygonGeometry)
 
-    def draw_transect(self, transect, layer, xy_to_m):
+    def draw_transect(self, transect, crs, xy_to_m):
         self.clear_map()
         points = [QgsPointXY(*transect.start), QgsPointXY(*transect.end)]
-        self.line_band.setToGeometry(QgsGeometry.fromPolylineXY(points), layer.crs())
+        self.line_band.setToGeometry(QgsGeometry.fromPolylineXY(points), crs)
         if transect.width_m:
             vertices = [QgsPointXY(*corner) for corner in transect.footprint(xy_to_m)]
             self.swath_band.setToGeometry(
-                QgsGeometry.fromPolygonXY([vertices + vertices[:1]]), layer.crs()
+                QgsGeometry.fromPolygonXY([vertices + vertices[:1]]), crs
             )
 
     def start_capture(self):

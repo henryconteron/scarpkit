@@ -18,6 +18,35 @@ def test_axis_keeps_exact_fit_boundaries_after_projected_roundoff():
     assert _axis(20.0001, 0.2, span_roundoff=4e-9).size == 102
 
 
+@pytest.mark.parametrize("unit,factor", [("ft", 0.3048), ("us-ft", 1200 / 3937)])
+def test_curved_trace_preserves_physical_swath_when_crs_units_change(tmp_path, unit, factor):
+    profiles = []
+    rows, cols = np.indices((40, 40))
+    elevations = 0.3 * (10 * cols + 5) + 0.1 * (395 - 10 * rows)
+    coords = np.array([(100, 0), (100, 100), (200, 200)]) + [500000, 4000000]
+    for suffix, to_m in (("m", 1.0), (unit, factor)):
+        crs = f"+proj=utm +zone=12 +datum=WGS84 +units={suffix} +no_defs"
+        dem, trace = tmp_path / f"{suffix}.tif", tmp_path / f"{suffix}.gpkg"
+        with rasterio.open(
+            dem, "w", driver="GTiff", width=40, height=40, count=1,
+            dtype="float64", crs=crs,
+            transform=from_origin(500000 / to_m, 4000400 / to_m, 10 / to_m, 10 / to_m),
+        ) as dst:
+            dst.write(elevations, 1)
+            dst.set_band_unit(1, "m")
+        line = LineString(coords / to_m)
+        gpd.GeoDataFrame(geometry=[line], crs=crs).to_file(trace)
+        profile = sk.extract_swath(
+            dem, trace, length=40 / to_m, width=10 / to_m, step=2 / to_m,
+            station=99 / (100 + np.sqrt(20000)),
+        )
+        profiles.append((profile, to_m))
+    original, converted = profiles[0][0], profiles[1][0]
+    assert converted.azimuth_deg == pytest.approx(original.azimuth_deg, abs=1e-7)
+    assert converted.distance * factor == pytest.approx(original.distance, abs=1e-8)
+    assert converted.mean * factor == pytest.approx(original.mean, abs=1e-7)
+
+
 def test_coverage_counts_partial_and_empty_interpolation_support():
     # A plane with no slope in the profile direction can show an apparent
     # change in elevation if the lower side of the swath loses coverage.

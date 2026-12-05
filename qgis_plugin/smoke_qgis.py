@@ -26,9 +26,9 @@ from qgis.core import (
     QgsVectorLayer,
 )
 from qgis.gui import QgsMapCanvas
-from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtCore import Qt, QTimer
 from qgis.PyQt.QtGui import QFont, QFontDatabase
-from qgis.PyQt.QtWidgets import QMainWindow
+from qgis.PyQt.QtWidgets import QApplication, QLineEdit, QMainWindow, QTableWidget
 
 
 def write_dem(path, *, partial_coverage=False):
@@ -62,6 +62,25 @@ def drag(panel, first, last):
         event = MouseEvent(name, panel.graph, px, py, button=1)
         panel.graph.callbacks.process(name, event)
     QgsApplication.processEvents()
+
+
+def use_dialog(button, interact):
+    errors = []
+
+    def interact_now():
+        dialog = QApplication.activeModalWidget()
+        try:
+            interact(dialog)
+        except (AssertionError, AttributeError, RuntimeError, ValueError) as exc:
+            errors.append(exc)
+            dialog.reject()
+        else:
+            dialog.accept()
+
+    QTimer.singleShot(0, interact_now)
+    button.click()
+    if errors:
+        raise errors[0]
 
 
 def run(work):
@@ -113,6 +132,18 @@ def run(work):
     assert panel.export.isEnabled(), panel.status.text()
     assert np.isclose(panel.metrics.vertical_separation, 3, atol=1e-5)
     panel.window_shift.setValue(2.5)
+    panel.elevation_sigma.setValue(0.1)
+    assert not panel.export.isEnabled()
+    panel.correlation_length.setValue(5)
+    assert panel.export.isEnabled(), panel.status.text()
+    assert panel.metrics.spatial_uncertainty.standard_error > 0
+    panel.center_sigma.setValue(0.5)
+    assert not panel.export.isEnabled()
+    panel.center = 0.0
+    panel.refresh()
+    assert panel.export.isEnabled(), panel.status.text()
+    panel.surface_tolerance.setValue(0.2)
+    assert panel.metrics.surface_review.upper.status == "within_tolerance"
     out = panel.export_to(work)
     assert {f.name for f in out.iterdir()} == {
         "profile.csv",
@@ -127,6 +158,17 @@ def run(work):
     assert replay.vertical_separation == report["metrics"]["vertical_separation"]
     assert report["parameters"]["window_shift"] == 2.5
     assert replay.stability.step == 2.5
+    assert replay.spatial_uncertainty.standard_error == report["metrics"]["spatial_uncertainty"]["standard_error"]
+    assert report["parameters"]["elevation_sigma"] == 0.1
+    assert report["parameters"]["correlation_length"] == 5
+    assert report["parameters"]["center_sigma"] == 0.5
+    assert report["parameters"]["surface_tolerance"] == 0.2
+    assert replay.surface_review.upper.projection_span == report["metrics"]["surface_review"]["upper"]["projection_span"]
+    panel.surface_tolerance.setValue(0)
+    assert replay.center_uncertainty.standard_error == report["metrics"]["center_uncertainty"]["standard_error"]
+    panel.center_sigma.setValue(0)
+    panel.elevation_sigma.setValue(0)
+    panel.correlation_length.setValue(0)
     panel.window_shift.setValue(0)
     assert report["coverage"]["valid_samples_per_position"] == [13] * 121
     assert len(report["sampling"]["masked_raw_window_sha256"]) == 64
@@ -137,6 +179,10 @@ def run(work):
     assert vector.GetSpatialRef().GetAuthorityCode(None) == "32612"
     first = vector.GetNextFeature()
     assert np.isclose(first.GetField("vs_m"), 3)
+    assert np.isclose(first.GetField("spatial_sd_m"), replay.spatial_uncertainty.standard_error)
+    assert np.isclose(first.GetField("combined_sd_m"), replay.center_uncertainty.standard_error)
+    assert np.isclose(first.GetField("upper_half_span_m"), replay.surface_review.upper.projection_span)
+    assert first.GetField("lower_surface_review") == "within_tolerance"
     assert first.GetGeometryRef().GetPoints() == [
         (500040, 4900100),
         (500160, 4900100),
@@ -238,11 +284,143 @@ def run(work):
             Path(demo_zip), work, project, panel, canvas, main_window
         )
 
-    plugin.unload()
+    verify_sessions(plugin, panel, iface, work)
     canvas.setLayers([])
     main_window.close()
     project.clear()
     QgsApplication.processEvents()
+
+
+def verify_sessions(plugin, panel, iface, work):
+    from unittest.mock import patch
+
+    from scarpkit_qgis import classFactory
+
+    path = work / "restart.scarpkit.json"
+    value = panel.metrics.vertical_separation
+    previous_notes = panel.notes.text()
+    panel.notes.setText("Independent surface review · réplica")
+    panel.surface_tolerance.setValue(0.125)
+    use_dialog(panel.keep_button, lambda dialog: dialog.setTextValue("Surface review"))
+    panel.surface_tolerance.setValue(0)
+    panel.notes.setText(previous_notes)
+    saved = panel.export_to(work)
+    before = json.loads((saved / "measurement.json").read_text(encoding="utf-8"))
+    # Include a half-finished interpretation alongside the completed one.
+    width = panel.width.value()
+    panel.width.setValue(width + 2 * panel.step.value())
+    panel.resample_profile()
+    panel.notes.setText("Alternative kept before revising lower window")
+    use_dialog(panel.keep_button, lambda dialog: dialog.setTextValue("Wider transect"))
+    wider_value = panel.metrics.vertical_separation
+    panel.windows.pop("lower")
+    panel.notes.setText("Draft after field review")
+    panel.refresh()
+    assert panel.metrics is None
+    with patch("scarpkit_qgis.panel.QFileDialog.getSaveFileName", return_value=(str(path), "")):
+        panel.save_session_button.click()
+    assert path.exists(), panel.status.text()
+    original = json.loads(path.read_text(encoding="utf-8"))
+    previous_states = len(panel.profiles)
+    panel.open_session_from(path)
+    assert panel.resample.isEnabled() and panel.dem.currentLayer() is not None
+    assert panel.notes.text() == "Draft after field review"
+    # An explicit resample must not silently replace the samples under saved picks.
+    altered_path = work / "altered.scarpkit.json"
+    altered = json.loads(path.read_text(encoding="utf-8"))
+    samples = altered["profiles"][altered["active"]]["samples"]["mean"]
+    pos = next(i for i, z in enumerate(samples) if z is not None)
+    samples[pos] += 0.01
+    altered_path.write_text(json.dumps(altered), encoding="utf-8")
+    panel.open_session_from(altered_path)
+    panel.resample_profile()
+    assert "differs from the saved samples" in panel.status.text()
+    assert panel.swath.mean[pos] == samples[pos]
+    plugin.unload()
+    # Use a new plugin instance, with no source layers in the project.
+    QgsProject.instance().removeAllMapLayers()
+    reopened = classFactory(iface)
+    reopened.initGui()
+    reopened.show_panel()
+    view = reopened.panel
+    with patch("scarpkit_qgis.panel.QFileDialog.getOpenFileName", return_value=(str(path), "")):
+        view.open_session_button.click()
+    assert len(view.profiles) == previous_states, view.status.text()
+    assert view.metrics is None and list(view.windows) == ["upper"]
+    assert view.notes.text() == "Draft after field review"
+    assert not view.resample.isEnabled()
+    assert [a.name for a in view.review.alternatives] == ["Wider transect"]
+    assert view.compare_button.isEnabled()
+
+    def check_draft_comparison(dialog):
+        table = dialog.findChild(QTableWidget)
+        assert table.rowCount() == 1 and table.item(0, 0).text() == "Wider transect"
+        assert table.item(0, 1).text() == f"{wider_value:.4g}"
+
+    use_dialog(view.compare_button, check_draft_comparison)
+    # Every visited profile must survive a second save, even without its layers.
+    for i in range(previous_states):
+        view.profile_list.activated[int].emit(i)
+    view.profile_list.activated[int].emit(original["active"])
+    second = work / "second.scarpkit.json"
+    view.save_session_to(second)
+    repeated = json.loads(second.read_text(encoding="utf-8"))
+    assert repeated["active"] == original["active"]
+    for i, (first, again) in enumerate(zip(original["profiles"], repeated["profiles"])):
+        assert first.keys() == again.keys()
+        for field in first:
+            assert again[field] == first[field], (i, field)
+    view.open_session_from(second)
+    index = next(i for i, st in enumerate(view.profiles.values())
+                 if st["sampling"]["dem_file"] == before["sampling"]["dem_file"]
+                 and st["sampling"]["width_m"] == width
+                 and st["review"].notes == before["notes"])
+    view.profile_list.activated[int].emit(index)
+    assert view.metrics.vertical_separation == value
+    out = view.export_to(work)
+    after = json.loads((out / "measurement.json").read_text(encoding="utf-8"))
+    for field in ("profile", "coverage", "parameters", "metrics", "sampling", "notes",
+                  "evidence", "interpretations"):
+        assert after.get(field) == before.get(field), field
+    # A bad alternative in an inactive profile must leave the entire session editable.
+    malformed = json.loads(second.read_text(encoding="utf-8"))
+    inactive = next(i for i in range(previous_states) if i not in (index, malformed["active"]))
+    malformed["profiles"][inactive]["alternatives"] = {}
+    altered_path.write_text(json.dumps(malformed), encoding="utf-8")
+    with patch("scarpkit_qgis.panel.QFileDialog.getOpenFileName", return_value=(str(altered_path), "")):
+        view.open_session_button.click()
+    assert "list of saved alternatives" in view.status.text()
+    assert len(view.profiles) == previous_states and view.metrics.vertical_separation == value
+    # Import an earlier measurement using the separate CSV and continue editing.
+    view.open_session_from(saved / "measurement.json")
+    assert view.metrics.vertical_separation == value
+    view.notes.setText("Reopened and edited")
+    view.save_session_to(path)
+    view.open_session_from(path)
+    assert view.notes.text() == "Reopened and edited"
+    before["coverage"]["requested_samples_per_position"] += 1
+    altered_report = saved / "wrong-coverage.json"
+    altered_report.write_text(json.dumps(before), encoding="utf-8")
+    with patch("scarpkit_qgis.panel.QFileDialog.getOpenFileName", return_value=(str(altered_report), "")):
+        view.open_session_button.click()
+    assert "measurement coverage differ" in view.status.text()
+    (saved / "profile.csv").write_text("mismatched file", encoding="utf-8")
+    try:
+        view.open_session_from(saved / "measurement.json")
+    except ValueError as exc:
+        assert "checksum" in str(exc)
+    else:
+        raise AssertionError("Mismatched profile accepted")
+    assert view.notes.text() == "Reopened and edited" and view.metrics.vertical_separation == value
+    bad = json.loads(path.read_text(encoding="utf-8"))
+    bad["profiles"][0]["samples"]["distance"] = [1, 0]
+    path.write_text(json.dumps(bad), encoding="utf-8")
+    with patch("scarpkit_qgis.panel.QFileDialog.getOpenFileName", return_value=(str(path), "")):
+        view.open_session_button.click()
+    assert "Could not open session" in view.status.text()
+    assert view.metrics.vertical_separation == value and view.notes.text() == "Reopened and edited"
+    reopened.unload()
+    print(f"Restored {previous_states} profiles offline, including draft and editable measurement.")
 
 
 def verify_lost_river_demo(archive_path, work, project, panel, canvas, main_window):
@@ -286,6 +464,7 @@ def verify_lost_river_demo(archive_path, work, project, panel, canvas, main_wind
         atol=1e-7,
         rtol=0,
     )
+    verify_interpretations(panel, work)
     out = panel.export_to(work)
     exported = json.loads((out / "measurement.json").read_text(encoding="utf-8"))
     assert exported["coverage"]["requested_samples_per_position"] == 11
@@ -300,6 +479,119 @@ def verify_lost_river_demo(archive_path, work, project, panel, canvas, main_wind
     print(
         f"Lost River DEM demo passed: {panel.metrics.vertical_separation:.5f} m and 11/11 samples."
     )
+
+
+def verify_interpretations(panel, work):
+    from scarpkit_qgis.scarpkit import measure_scarp
+
+    def document(dialog):
+        dialog.findChild(QLineEdit, "surface_marker").setText("Archived profile surfaces")
+        dialog.findChild(QLineEdit, "dem_source").setText("Lost River SfM archive")
+        dialog.findChild(QLineEdit, "center_evidence").setText("Center sensitivity trial")
+
+    main_center = panel.center
+    main_value = panel.metrics.vertical_separation
+    panel.notes.setText("Notes for the original profile")
+    use_dialog(panel.evidence_button, document)
+    _, right = sorted(panel.windows.values())
+    panel.center = (main_center + right[0]) / 2
+    panel.refresh()
+    assert panel.metrics is not None, panel.status.text()
+    alternative_value = panel.metrics.vertical_separation
+    assert not np.isclose(alternative_value, main_value, atol=1e-3)
+    use_dialog(panel.keep_button, lambda dialog: dialog.setTextValue("Shifted center"))
+    panel.center = main_center
+    panel.refresh()
+
+    def document_main(dialog):
+        dialog.findChild(QLineEdit, "center_evidence").setText("Archived fault crossing")
+
+    use_dialog(panel.evidence_button, document_main)
+    panel.resample_profile()
+    assert panel.compare_button.isEnabled()
+
+    def see_comparison(dialog):
+        table = dialog.findChild(QTableWidget)
+        assert table.rowCount() == 2
+        assert table.item(1, 0).text() == "Shifted center"
+        assert float(table.item(1, 1).text()) == float(f"{alternative_value:.4g}")
+        screenshot = os.environ.get("SCARPKIT_REVIEW_SCREENSHOT")
+        if screenshot:
+            assert dialog.grab().save(screenshot)
+
+    use_dialog(panel.compare_button, see_comparison)
+    out = panel.export_to(work)
+    report = json.loads((out / "measurement.json").read_text(encoding="utf-8"))
+    assert np.allclose(report["sampling"]["pixel_size_m"], [0.135391446, 0.135379])
+    assert report["sampling"]["requested_step_m"] == 0.2
+    assert report["evidence"]["center_evidence"] == "Archived fault crossing"
+    comparison = report["interpretations"]
+    assert np.isclose(comparison["span"], abs(main_value - alternative_value), atol=1e-12)
+    alternative = comparison["alternatives"][0]
+    assert alternative["evidence"]["center_evidence"] == "Center sensitivity trial"
+    replay = measure_scarp(**report["profile"], **alternative["parameters"])
+    assert replay.vertical_separation == alternative["metrics"]["vertical_separation"]
+
+    # A pending plot redraw must already invalidate the old measurement.
+    panel.selection.setCurrentIndex(panel.selection.findData("upper"))
+    original_upper = panel.windows["upper"]
+    panel.select_window(*panel.windows["lower"])
+    assert not panel.export.isEnabled() and not panel.keep_button.isEnabled()
+    try:
+        panel.export_to(work)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("A changed selection exported a stale measurement")
+    QgsApplication.processEvents()
+    assert panel.metrics is None
+    panel.select_window(*original_upper)
+    QgsApplication.processEvents()
+    assert panel.metrics is not None
+
+    # A different swath cannot inherit alternatives saved on this set of elevations.
+    width = panel.width.value()
+    panel.width.setValue(width + panel.step.value())
+    panel.resample_profile()
+    assert not panel.compare_button.isEnabled() and not panel.review.evidence
+    assert panel.notes.text() == ""
+    panel.notes.setText("Notes for the wider swath")
+    panel.windows.pop("upper")
+    panel.center = None
+    panel.selection.setCurrentIndex(panel.selection.findData("center"))
+    panel.surface_tolerance.setValue(0.123)
+    assert panel.metrics is None
+    panel.width.setValue(width)
+    panel.resample_profile()
+    assert panel.windows["upper"] == original_upper and panel.center == main_center
+    assert panel.surface_tolerance.value() == 0 and panel.selection.currentData() == "upper"
+    assert panel.metrics.vertical_separation == main_value
+    assert panel.compare_button.isEnabled()
+    assert panel.notes.text() == "Notes for the original profile"
+
+    # Distinct surveys may have identical filenames and sampled cells.
+    original_dem = panel.dem.currentLayer()
+    geometry = panel.geometry
+    duplicate = work / "another_survey" / Path(original_dem.source()).name
+    duplicate.parent.mkdir()
+    copyfile(original_dem.source(), duplicate)
+    other_dem = QgsRasterLayer(str(duplicate), "Another survey", "gdal")
+    QgsProject.instance().addMapLayer(other_dem)
+    panel.dem.setLayer(other_dem)
+    panel.elevation_unit.setCurrentText("metres")
+    panel.step.setValue(0.2)
+    panel.load_profile(*geometry)
+    assert not panel.review.alternatives and not panel.review.evidence
+    assert panel.notes.text() == ""
+    panel.dem.setLayer(original_dem)
+    panel.elevation_unit.setCurrentText("metres")
+    panel.step.setValue(0.2)
+    panel.load_profile(*geometry)
+    assert panel.windows["upper"] == original_upper and panel.center == main_center
+    assert panel.metrics.vertical_separation == main_value
+    assert panel.compare_button.isEnabled()
+    assert panel.notes.text() == "Notes for the original profile"
+    print(f"Lost River alternative {alternative_value:.5f} m; evidence and replay verified.")
 
 
 if __name__ == "__main__":

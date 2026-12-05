@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.special import ndtr
 from scipy.stats import siegelslopes
 
 
@@ -38,6 +39,47 @@ class WindowStability:
 
 
 @dataclass
+class SpatialUncertainty:
+    """Conditional SD under a supplied stationary exponential error covariance."""
+
+    standard_error: float
+    elevation_sigma: float
+    correlation_length: float
+    model: str = "exponential"
+
+
+@dataclass(frozen=True)
+class CenterUncertainty:
+    """Moments for an independent normal projection center and uncertain fits."""
+
+    standard_error: float
+    center_sigma: float
+    position_standard_error: float
+    interaction_standard_error: float
+    gap_probability: float
+    reasons: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class SurfaceSplit:
+    """Change at the center when one surface is fitted on either half-window."""
+
+    near_samples: int
+    far_samples: int
+    near_delta: float | None
+    far_delta: float | None
+    projection_span: float | None
+    status: str
+
+
+@dataclass(frozen=True)
+class SurfaceReview:
+    tolerance: float
+    upper: SurfaceSplit
+    lower: SurfaceSplit
+
+
+@dataclass
 class ScarpMetrics:
     """Resultados morfométricos de un perfil transversal a un escarpe de falla."""
 
@@ -52,6 +94,69 @@ class ScarpMetrics:
     lower_fit: SurfaceFit | None = None
     stability: WindowStability | None = None
     method: str = "ols"
+    spatial_uncertainty: SpatialUncertainty | None = None
+    center_uncertainty: CenterUncertainty | None = None
+    surface_review: SurfaceReview | None = None
+
+
+def _retained_mask(x, z, interval, fit):
+    return (
+        (x >= interval[0]) & (x <= interval[1]) & np.isfinite(z)
+        & ~np.isin(x, fit.excluded_distances)
+    )
+
+
+def _spatial_uncertainty(x, z, ranges, metrics, sigma, length, center_sigma):
+    """Propagate OLS prediction weights through Cij = sigma² exp(-|xi-xj|/L).
+
+    The weights include slope/intercept covariance and covariance across windows.
+    An innovation recursion evaluates w.T @ C @ w with O(n) work and storage.
+    Retained robust samples are held fixed, as in the conditional OLS SE.
+    """
+    positions, weights = [], []
+    for interval, fit, sign in zip(
+        ranges, (metrics.upper_fit, metrics.lower_fit), (1, -1)
+    ):
+        selected = x[_retained_mask(x, z, interval, fit)]
+        centered = selected - fit.x_mean
+        slope_weights = centered / np.dot(centered, centered)
+        prediction = 1 / selected.size + (metrics.scarp_center - fit.x_mean) * slope_weights
+        positions.append(selected)
+        weights.append(sign * np.column_stack((prediction, slope_weights)))
+    positions, weights = np.concatenate(positions), np.concatenate(weights)
+    order = np.argsort(positions)
+    positions, weights = positions[order], weights[order]
+    # For normalized errors e_i = rho_i e_(i-1) + eta_i, independent eta_i
+    # have variance 1-rho_i**2. Accumulate their weighted contributions backward.
+    # All variance terms are nonnegative; expm1 preserves almost-shared errors.
+    running, variance = weights[-1].copy(), np.zeros(2)
+    for i in range(positions.size - 1, 0, -1):
+        decay = (positions[i] - positions[i - 1]) / length
+        variance += -np.expm1(-2 * decay) * running**2
+        running = weights[i - 1] + np.exp(-decay) * running
+    variance += running**2
+    deviations = sigma * np.sqrt(variance)
+    spatial = SpatialUncertainty(float(deviations[0]), sigma, length)
+    center = None
+    if center_sigma is not None:
+        position_sd = center_sigma * abs(metrics.upper_fit.slope - metrics.lower_fit.slope)
+        interaction_sd = center_sigma * deviations[1]
+        left, right = sorted(ranges, key=lambda interval: interval[0])
+        low, high = left[1], right[0]
+        probability, reasons = 1.0, ()
+        if center_sigma > 0:
+            probability = float(
+                ndtr((high - metrics.scarp_center) / center_sigma)
+                - ndtr((low - metrics.scarp_center) / center_sigma)
+            )
+            if (metrics.scarp_center - 1.96 * center_sigma < low
+                    or metrics.scarp_center + 1.96 * center_sigma > high):
+                reasons = ("95% center range crosses fit windows",)
+        center = CenterUncertainty(
+            float(np.hypot(spatial.standard_error, np.hypot(position_sd, interaction_sd))),
+            float(center_sigma), float(position_sd), float(interaction_sd), probability, reasons,
+        )
+    return spatial, center
 
 
 def _fit_surface_at_x0(
@@ -71,7 +176,10 @@ def _fit_surface_at_x0(
         slope, intercept = siegelslopes(dz[pilot], dx[pilot])
         residual = dz - (slope * dx + intercept)
         deviation = np.abs(residual - np.median(residual))
-        rounding = 64 * np.finfo(float).eps * max(1.0, np.max(np.abs(z)))
+        # Coordinate roundoff also becomes elevation roundoff through the slope.
+        rounding = 64 * np.finfo(float).eps * max(
+            1.0, np.max(np.abs(z)), abs(slope) * np.max(np.abs(x))
+        )
         keep = deviation <= max(3.5 * 1.4826 * np.median(deviation), rounding)
         if np.count_nonzero(keep) >= 3:
             excluded_distances = tuple(x[~keep].tolist())
@@ -99,6 +207,30 @@ def _fit_surface_at_x0(
     se_at_x0 = s_err * np.sqrt((1.0 / n) + ((x0 - x_mean) ** 2) / ss_x)
 
     return fit, float(se_at_x0)
+
+
+def _review_surface(x, z, interval, fit, center, tolerance):
+    """Refit retained samples in two disjoint halves at a common center."""
+    keep = _retained_mask(x, z, interval, fit)
+    x, z = x[keep], z[keep]
+    midpoint = interval[0] + (interval[1] - interval[0]) / 2
+    # Exclude the midpoint from both halves, including rounding at a large origin.
+    rounding = 4 * np.spacing(max(abs(interval[0]), abs(interval[1])))
+    left, right = x - midpoint < -rounding, x - midpoint > rounding
+    near, far = (right, left) if center > midpoint else (left, right)
+    near_count, far_count = int(near.sum()), int(far.sum())
+    if min(near_count, far_count) < 3:
+        return SurfaceSplit(near_count, far_count, None, None, None, "insufficient_samples")
+
+    # A linear fit of residuals gives the exact change from the nominal projection.
+    residuals = z - fit.elevation_at(x)
+    near_fit, _ = _fit_surface_at_x0(x[near], residuals[near], center, "ols")
+    far_fit, _ = _fit_surface_at_x0(x[far], residuals[far], center, "ols")
+    near_delta = float(near_fit.elevation_at(center))
+    far_delta = float(far_fit.elevation_at(center))
+    span = max(0.0, near_delta, far_delta) - min(0.0, near_delta, far_delta)
+    status = "sensitive" if span > tolerance else "within_tolerance"
+    return SurfaceSplit(near_count, far_count, near_delta, far_delta, span, status)
 
 
 def _measure_once(
@@ -238,6 +370,10 @@ def measure_scarp(
     assess_stability: bool = True,
     stability_tolerance: float = 0.20,
     window_shift: float | None = None,
+    elevation_sigma: float | None = None,
+    correlation_length: float | None = None,
+    center_sigma: float | None = None,
+    surface_tolerance: float | None = None,
 ) -> ScarpMetrics:
     """Mide Vs y H en unidades lineales comunes de distancia y elevación.
 
@@ -252,6 +388,22 @@ def measure_scarp(
     window_shift indicada por el usuario. El aviso de sensibilidad
     usa la amplitud del rango dividida entre Vs y el umbral stability_tolerance.
     assess_stability=False omite esas evaluaciones.
+
+    elevation_sigma y correlation_length, juntos, añaden una desviación estándar
+    condicional con covarianza exponencial de errores de elevación. Se expresan
+    en la unidad del perfil y describen el perfil muestreado, incluido el promedio
+    de franja cuando corresponda. Deben proceder de un modelo de error del estudio.
+    El centro, las superficies y las exclusiones se mantienen fijos en ese modelo.
+
+    center_sigma añade un centro normal independiente, de media scarp_center y
+    desviación en la unidad del perfil. Requiere centro explícito y el modelo
+    espacial. Propaga también la interacción entre centro y pendientes inciertas.
+    Las ventanas y exclusiones permanecen fijas. La SD corresponde a la separación
+    firmada, cuya magnitud puede tener una distribución asimétrica cerca de cero.
+
+    surface_tolerance activa una revisión de proyección por mitades en cada
+    ventana. El umbral absoluto usa la unidad del perfil. Compara las dos
+    proyecciones parciales y la nominal en el centro elegido.
     """
     if method not in ("robust", "ols"):
         raise ValueError("method debe ser 'robust' u 'ols'.")
@@ -259,8 +411,37 @@ def measure_scarp(
         raise ValueError("stability_tolerance debe ser finita y no negativa.")
     if window_shift is not None and (not np.isfinite(window_shift) or window_shift <= 0):
         raise ValueError("window_shift debe ser finita y positiva.")
+    if surface_tolerance is not None and (not np.isfinite(surface_tolerance) or surface_tolerance <= 0):
+        raise ValueError("surface_tolerance debe ser finita y positiva.")
+    if (elevation_sigma is None) != (correlation_length is None):
+        raise ValueError("Indica elevation_sigma y correlation_length juntos.")
+    if elevation_sigma is not None:
+        if not np.isfinite(elevation_sigma) or elevation_sigma < 0:
+            raise ValueError("elevation_sigma debe ser finita y no negativa.")
+        if not np.isfinite(correlation_length) or correlation_length <= 0:
+            raise ValueError("correlation_length debe ser finita y positiva.")
+    if center_sigma is not None:
+        if not np.isfinite(center_sigma) or center_sigma < 0:
+            raise ValueError("center_sigma debe ser finita y no negativa.")
+        if scarp_center is None or elevation_sigma is None:
+            raise ValueError(
+                "center_sigma requiere scarp_center explícito, elevation_sigma "
+                "y correlation_length. Usa un centro independiente del ruido del perfil."
+            )
     x, z = np.asarray(distance, dtype=float), np.asarray(elevation, dtype=float)
     base = _measure_once(x, z, upper_range, lower_range, scarp_center, method)
+    if surface_tolerance is not None:
+        tolerance = float(surface_tolerance)
+        base.surface_review = SurfaceReview(
+            tolerance,
+            _review_surface(x, z, upper_range, base.upper_fit, base.scarp_center, tolerance),
+            _review_surface(x, z, lower_range, base.lower_fit, base.scarp_center, tolerance),
+        )
+    if elevation_sigma is not None:
+        base.spatial_uncertainty, base.center_uncertainty = _spatial_uncertainty(
+            x, z, (upper_range, lower_range), base,
+            float(elevation_sigma), float(correlation_length), center_sigma,
+        )
     if not assess_stability:
         return base
     step = float(np.median(np.diff(x)) if window_shift is None else window_shift)

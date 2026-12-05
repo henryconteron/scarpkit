@@ -66,7 +66,7 @@ def plot_scarp(
         z + swath.std,
         color="#74a9cf",
         alpha=0.35,
-        label=r"Mean $\pm 1\sigma$",
+        label="Mean ± 1 SD within swath",
     )
     ax.plot(x, z, color="#045a8d", linewidth=1.8, label="Mean elevation profile")
     mark_incomplete_coverage(ax, swath)
@@ -163,6 +163,33 @@ def plot_scarp(
             stats_text += "\n" + fill("Review: " + ", ".join(s.reasons), width=44)
         if "fit sensitive to exclusions" in s.reasons:
             stats_text += f"\nAll samples: {s.all_sample_separation:.2f} {unit}"
+    if metrics.spatial_uncertainty is not None:
+        spatial = metrics.spatial_uncertainty
+        stats_text += (
+            f"\nSpatial model SD: {spatial.standard_error:.3g} {unit}"
+            f" (σ={spatial.elevation_sigma:.3g}, L={spatial.correlation_length:.3g} {unit})"
+        )
+    if metrics.center_uncertainty is not None:
+        center = metrics.center_uncertainty
+        stats_text += (
+            f"\nSpatial + center model SD: {center.standard_error:.3g} {unit}"
+            f" (center σ={center.center_sigma:.3g} {unit})"
+        )
+        if center.reasons:
+            stats_text += "\n" + fill("Review: " + ", ".join(center.reasons), width=44)
+    if metrics.surface_review is not None:
+        review = metrics.surface_review
+        checks = []
+        for label, side in (("upper", review.upper), ("lower", review.lower)):
+            if side.projection_span is None:
+                checks.append(f"{label} needs ≥3 samples per half")
+            else:
+                check = f"{label} {side.projection_span:.3g} {unit}"
+                checks.append(check + (" (review)" if side.status == "sensitive" else ""))
+        stats_text += (
+            f"\nSurface halves (tolerance {review.tolerance:.3g} {unit})\n"
+            + fill(" · ".join(checks), width=54)
+        )
     coverage = swath.coverage_summary(upper_range, lower_range)
     if coverage is not None:
         regions = coverage["regions"]

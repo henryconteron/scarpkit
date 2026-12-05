@@ -26,6 +26,10 @@ def measurement_record(
     method="robust",
     stability_tolerance=0.20,
     window_shift=None,
+    elevation_sigma=None,
+    correlation_length=None,
+    center_sigma=None,
+    surface_tolerance=None,
     notes="",
     reference_vs=None,
     reference_source=None,
@@ -67,6 +71,10 @@ def measurement_record(
         method=method,
         stability_tolerance=stability_tolerance,
         window_shift=window_shift,
+        elevation_sigma=elevation_sigma,
+        correlation_length=correlation_length,
+        center_sigma=center_sigma,
+        surface_tolerance=surface_tolerance,
     )
     result = asdict(metrics)
     if not np.isfinite(metrics.scarp_height):
@@ -102,6 +110,34 @@ def measurement_record(
     }
     if window_shift is not None:
         record["parameters"]["window_shift"] = float(window_shift)
+    if surface_tolerance is not None:
+        record["parameters"]["surface_tolerance"] = float(surface_tolerance)
+        record["surface_review_definition"] = (
+            "For each surface, refit retained points in two disjoint distance halves. "
+            "The projection span is the range of both partial fits and the nominal fit "
+            "at the chosen center. Each half needs at least three retained samples. "
+            "The tolerance is an absolute review threshold in the profile's linear unit."
+        )
+    if elevation_sigma is not None:
+        record["parameters"].update(
+            elevation_sigma=float(elevation_sigma),
+            correlation_length=float(correlation_length),
+        )
+        record["spatial_uncertainty_definition"] = (
+            "One conditional standard deviation of signed surface separation under "
+            "Cij = elevation_sigma^2 * exp(-abs(xi-xj)/correlation_length), including "
+            "covariance across both windows. Fits, exclusions and center are fixed. "
+            "Near zero separation the absolute magnitude is not normally distributed."
+        )
+    if center_sigma is not None:
+        record["parameters"]["center_sigma"] = float(center_sigma)
+        record["center_uncertainty_definition"] = (
+            "Standard deviation of signed separation with an independent normal "
+            "center, fixed fitting windows and retained samples, including spatial "
+            "fit covariance and the center/slope interaction. Gaussian center tails "
+            "are retained. This standard deviation does not define a normal confidence "
+            "interval for the absolute separation."
+        )
     if compare:
         difference = metrics.vertical_separation - float(reference_vs)
         record["reference_comparison"] = {

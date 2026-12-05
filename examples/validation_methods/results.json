@@ -1,0 +1,83 @@
+{
+  "scarpkit_version": "0.2.0rc2",
+  "scarpkit_revision": "c741d5aeff1018b42fe41cff378433caa964c3f6",
+  "runtime": {
+    "python": "3.13.12",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2"
+  },
+  "source_revisions": {
+    "sparta": "d64197d4f141269ef011525a78da5acde9d04aca",
+    "MCSST_2019": "ac2ba7fc2fed1e1321029ea253f7914963cd840b",
+    "FaultVerticalSeparation": "78ab01cba72fd11f6a189c251b1872ceacc55b85",
+    "LaDiCaoz_v2": "89a433db5ce8c38dce9948286f55ad1bb8bb74ee"
+  },
+  "inspected_git_blob_sha256": {
+    "sparta": "b5d7583601282a1a4a5dea9ba212a65877cd36a8ade693d9e5bc945fe04687cf",
+    "MCSST_2019": "528b648aba94cbd56fa9335c2054aa87b59f5ce32b71045278b1514e4ef8d255",
+    "FaultVerticalSeparation": "f5972cb486a0f286850a0669e025e188d01a78585bafc13b6fc0ca8826f3a198",
+    "LaDiCaoz_v2": "7da2c862ee7be8119f8111c89151f48dd2dbfab0ae606722d3f22c94fb7d639f"
+  },
+  "auto_throw_archive_md5": "d051be22c7d691e20d29146334e08ad2",
+  "sparta_sampling": [
+    {
+      "spacing_m": 1.0,
+      "physical_face_slope_deg": 20,
+      "requested_slope_threshold_deg": 30,
+      "flagged_samples": 0,
+      "crest_m": null,
+      "base_m": null,
+      "max_difference_used_as_slope": 0.363970234266219
+    },
+    {
+      "spacing_m": 5.0,
+      "physical_face_slope_deg": 20,
+      "requested_slope_threshold_deg": 30,
+      "flagged_samples": 1,
+      "crest_m": 105,
+      "base_m": 105,
+      "max_difference_used_as_slope": 1.819851171331024
+    }
+  ],
+  "mcsst_coefficient_covariance": {
+    "execution": "algebraic consequence of independent coefficient sampling",
+    "center_m": 150.0,
+    "joint_prediction_sd_m": 0.009950371902099905,
+    "independent_prediction_sd_m": 0.07308016517251731,
+    "independent_to_joint_ratio": 7.344465703547686,
+    "centered_prediction_sd_m": 0.009950371902099893
+  },
+  "auto_throw_intercept_scale": {
+    "execution": "source expression evaluated independently, MATLAB workflow unexecuted",
+    "rows": [
+      {
+        "linear_unit_scaling": 1.0,
+        "expression_used_as_sd": 0.0031818181818181824,
+        "correct_intercept_sd": 0.056407607481776624
+      },
+      {
+        "linear_unit_scaling": 10.0,
+        "expression_used_as_sd": 0.3181818181818182,
+        "correct_intercept_sd": 0.5640760748177662
+      }
+    ]
+  },
+  "scarpkit_interpolation_se": {
+    "execution": "scarpkit on the same information with added linear interpolation",
+    "rows": [
+      {
+        "spacing_m": 1.0,
+        "separation_m": 6.201701269782774,
+        "conditional_se_m": 0.1009598384906666,
+        "upper_fit_samples": 21
+      },
+      {
+        "spacing_m": 0.1,
+        "separation_m": 6.225308648001516,
+        "conditional_se_m": 0.03159480994474151,
+        "upper_fit_samples": 201
+      }
+    ],
+    "coarse_to_dense_se_ratio": 3.1954564267752428
+  }
+}

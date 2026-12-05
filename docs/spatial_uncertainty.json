@@ -1,0 +1,58 @@
+{
+  "scarpkit_version": "0.2.0rc3.dev0",
+  "seed": 105,
+  "realizations": 2000,
+  "true_sigma_m": 0.12,
+  "true_length_m": 4,
+  "true_vs_m": 6,
+  "interpolation": [
+    {
+      "spacing_m": 1.0,
+      "vs_m": 6.201701269782774,
+      "fit_se_m": 0.1009598384906666,
+      "spatial_sd_m": 0.2884695866727098
+    },
+    {
+      "spacing_m": 0.5,
+      "vs_m": 6.214114709164363,
+      "fit_se_m": 0.07087660155519834,
+      "spatial_sd_m": 0.29418537926645927
+    },
+    {
+      "spacing_m": 0.2,
+      "vs_m": 6.222395405382102,
+      "fit_se_m": 0.044707983238100955,
+      "spatial_sd_m": 0.29828762292641414
+    },
+    {
+      "spacing_m": 0.1,
+      "vs_m": 6.225308648001516,
+      "fit_se_m": 0.03159480994474151,
+      "spatial_sd_m": 0.29977728436834494
+    }
+  ],
+  "coverage": [
+    {
+      "model": "independent residual fit SE",
+      "coverage_95": 0.519
+    },
+    {
+      "model": "exponential L=1 m",
+      "assumed_length_m": 1,
+      "sd_m": 0.1931297565736722,
+      "coverage_95": 0.825
+    },
+    {
+      "model": "exponential L=4 m",
+      "assumed_length_m": 4,
+      "sd_m": 0.2884695866727098,
+      "coverage_95": 0.9495
+    },
+    {
+      "model": "exponential L=12 m",
+      "assumed_length_m": 12,
+      "sd_m": 0.28078186065906335,
+      "coverage_95": 0.944
+    }
+  ]
+}

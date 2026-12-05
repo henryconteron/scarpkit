@@ -39,6 +39,14 @@ def main(argv=None):
     parser.add_argument("--stability-tolerance", type=float, default=0.20)
     parser.add_argument("--window-shift", type=float,
                         help="Distance to move each fit window in the study sensitivity check")
+    parser.add_argument("--elevation-sigma", type=float,
+                        help="Elevation error SD of the sampled profile in the common linear unit")
+    parser.add_argument("--correlation-length", type=float,
+                        help="Exponential error correlation length in the common linear unit")
+    parser.add_argument("--center-sigma", type=float,
+                        help="Independent normal center SD; requires --center and spatial error parameters")
+    parser.add_argument("--surface-tolerance", type=float,
+                        help="Review the two halves of each surface with this absolute tolerance")
     parser.add_argument(
         "--reference-vs",
         type=float,
@@ -86,6 +94,10 @@ def main(argv=None):
             method=args.method,
             stability_tolerance=args.stability_tolerance,
             window_shift=args.window_shift,
+            elevation_sigma=args.elevation_sigma,
+            correlation_length=args.correlation_length,
+            center_sigma=args.center_sigma,
+            surface_tolerance=args.surface_tolerance,
             reference_vs=args.reference_vs,
             reference_source=args.reference_source,
             agreement_tolerance=args.agreement_tolerance,

@@ -1,0 +1,74 @@
+{
+  "scarpkit_version": "0.2.0rc3.dev1",
+  "seed": 915,
+  "draws_per_case": 150000,
+  "sigma_m": 0.12,
+  "correlation_length_m": 4.0,
+  "mean_center_m": 1.0,
+  "fitted_signed_gap_m": 6.249999999999908,
+  "fitted_slope_difference": 0.249999999999986,
+  "cases": [
+    {
+      "center_sigma_m": 0,
+      "fixed_center_spatial_sd_m": 0.28873585161703696,
+      "position_sd_m": 0.0,
+      "interaction_sd_m": 0.0,
+      "combined_sd_m": 0.28873585161703696,
+      "simulated_signed_gap_sd_m": 0.2881734971957508,
+      "center_gap_probability": 1.0,
+      "review": []
+    },
+    {
+      "center_sigma_m": 0.5,
+      "fixed_center_spatial_sd_m": 0.28873585161703696,
+      "position_sd_m": 0.125,
+      "interaction_sd_m": 0.006198579956159368,
+      "combined_sd_m": 0.3146932067943134,
+      "simulated_signed_gap_sd_m": 0.31442002460761165,
+      "center_gap_probability": 1.0,
+      "review": []
+    },
+    {
+      "center_sigma_m": 1,
+      "fixed_center_spatial_sd_m": 0.28873585161703696,
+      "position_sd_m": 0.25,
+      "interaction_sd_m": 0.012397159912318736,
+      "combined_sd_m": 0.3821283574702448,
+      "simulated_signed_gap_sd_m": 0.38251467281048135,
+      "center_gap_probability": 1.0,
+      "review": []
+    },
+    {
+      "center_sigma_m": 2,
+      "fixed_center_spatial_sd_m": 0.28873585161703696,
+      "position_sd_m": 0.5,
+      "interaction_sd_m": 0.02479431982463747,
+      "combined_sd_m": 0.5779127531942706,
+      "simulated_signed_gap_sd_m": 0.578384205688795,
+      "center_gap_probability": 0.9999999809702775,
+      "review": []
+    },
+    {
+      "center_sigma_m": 5,
+      "fixed_center_spatial_sd_m": 0.28873585161703696,
+      "position_sd_m": 1.25,
+      "interaction_sd_m": 0.06198579956159368,
+      "combined_sd_m": 1.2844106163358764,
+      "simulated_signed_gap_sd_m": 1.283726526493605,
+      "center_gap_probability": 0.9814353644627827,
+      "review": []
+    },
+    {
+      "center_sigma_m": 10,
+      "fixed_center_spatial_sd_m": 0.28873585161703696,
+      "position_sd_m": 2.5,
+      "interaction_sd_m": 0.12397159912318736,
+      "combined_sd_m": 2.5196700874118774,
+      "simulated_signed_gap_sd_m": 2.523040531982694,
+      "center_gap_probability": 0.767533454468007,
+      "review": [
+        "95% center range crosses fit windows"
+      ]
+    }
+  ]
+}

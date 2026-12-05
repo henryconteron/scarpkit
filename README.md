@@ -13,7 +13,7 @@ Use it to measure the vertical separation of two surfaces that you can correlate
 ## Key Features
 - **Automated Swath Profiling (`extract_swath`):** Extracts perpendicular topographic swaths across mapped fault traces (`.geojson`, `.gpkg`, `.shp`) over projected DEMs (`.tif`), computing mean, median, $\pm 1\sigma$ envelopes, and min/max bounds.
 - **Fault Scarp Morphometry (`measure_scarp`):** Computes vertical separation ($V_s$) with propagated $1\sigma$ regression uncertainty, tangent-intersection scarp height ($H$), and maximum scarp slope ($\theta_{\max}$).
-- **Publication-Ready Figures (`plot_scarp`):** Generates vector and high-DPI plots with uncertainty bands, projected far-field surface regressions, and summary metric annotations.
+- **Scientific Figures (`plot_scarp`):** Generates vector and high-DPI plots with bands describing elevation variability within the swath, projected far-field surface regressions, and summary metric annotations. The swath SD describes sampled relief variation; it is not the uncertainty of the mean or of the measured separation.
 
 ## Installation
 
@@ -25,7 +25,7 @@ pip install -e ".[gis]"
 
 ## Quickstart
 
-To work graphically with a local DEM, see [the scarpkit QGIS plugin](qgis_plugin/README.md). It lets you select a transect on the map, mark fitting windows on the profile and export the measurement with its geometry and inputs.
+The [0.2.0rc3.dev7 GitHub pre-release](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.0rc3.dev7) provides the installable QGIS ZIP. In QGIS, choose **Plugins → Manage and Install Plugins → Install from ZIP**. The [QGIS guide](qgis_plugin/README.md) covers transect selection, fitting windows, geological evidence and alternative interpretations. **Save session…** archives all sampled profiles, including unfinished picks. **Open session…** restores them for review or export even when the original DEM is offline.
 
 ```python
 import scarpkit as sk
@@ -99,6 +99,12 @@ Run `python examples/benchmark_lost_river.py` for an offline comparison with six
 
 ## Field comparisons and limits
 
+`center_sigma` adds uncertainty for an explicit center when using the spatial error model. This models a normal position independent of elevation errors and propagates its interaction with uncertain slopes. CSV accepts `--center-sigma` and QGIS provides **Center SD (m)**. The JSON and figure identify when the central 95% position range reaches a fitting window. [Derivation, assumptions and validation](docs/center-uncertainty.md)
+
+`surface_tolerance` reviews each selected surface by projecting fits from both half-windows to the measurement center. The result shows which surfaces change beyond the study's absolute tolerance. CSV accepts `--surface-tolerance` and QGIS provides **Surface review tolerance (m)**. [Method and field-profile checks](docs/surface-review.md)
+
+The development version `0.2.0rc3.dev0` adds an optional spatial covariance model. Supply `elevation_sigma` and `correlation_length` together in the profile's linear unit to propagate a stationary exponential elevation-error covariance, including dependence across both surface windows. The figure and JSON report show `spatial_uncertainty` alongside the residual fit SE. CSV accepts `--elevation-sigma` and `--correlation-length`. QGIS provides **Profile error SD (m)** and **Correlation length (m)**. Both parameters require an error model justified for the sampled profile. [Equations, validation and scope](docs/spatial-uncertainty.md)
+
 See the [release audit](docs/release-audit.md) for the software checks, data corrections and supported measurement workflow.
 
 On 24 published Wyoming profiles, scarpkit reproduced vertical separation with a mean absolute difference of 0.046 m using OLS and digitized expert geometry. Extraction from DEMs along 13 reconstructed lines gave 1.053 m. [Wyoming methods and results](examples/validation_wyoming/README.md)
@@ -113,4 +119,4 @@ Python DEM extraction uses horizontal CRS units for distance, width and output e
 
 ## Citation
 
-The candidate is `0.2.0rc2`. Cite the exact revision or version archive used in your study alongside the data. The following DOI identifies **v0.1.0**. [Original archived release](https://doi.org/10.5281/zenodo.24762173)
+The development version is `0.2.0rc3.dev7`. The previous tested candidate is `0.2.0rc2`. The [additional numerical and unit audit](docs/numerical-review.md) documents corrections introduced in `0.2.0rc3.dev3`. Cite the exact revision or version archive used in your study alongside the data. The following DOI identifies **v0.1.0**. [Original archived release](https://doi.org/10.5281/zenodo.24762173)

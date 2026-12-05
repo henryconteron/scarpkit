@@ -22,8 +22,12 @@ from .engine import sk
 
 
 def export_measurement(
-    parent, swath, metadata, crs, metrics, upper, lower, *, center, notes, window_shift=None
+    parent, swath, metadata, crs, metrics, upper, lower, *, center, notes,
+    window_shift=None, evidence=None, alternatives=(),
 ):
+    spatial = metrics.spatial_uncertainty
+    center_error = metrics.center_uncertainty
+    surface = metrics.surface_review
     record = sk.measurement_record(
         swath.distance,
         swath.mean,
@@ -35,11 +39,19 @@ def export_measurement(
         scarp_center=center,
         method=metrics.method,
         window_shift=window_shift,
+        elevation_sigma=spatial.elevation_sigma if spatial is not None else None,
+        correlation_length=spatial.correlation_length if spatial is not None else None,
+        center_sigma=center_error.center_sigma if center_error is not None else None,
+        surface_tolerance=surface.tolerance if surface is not None else None,
     )
     record["sampling"] = metadata
     coverage = swath.coverage_summary(upper, lower)
     coverage["valid_samples_per_position"] = swath.valid_sample_counts.tolist()
     record["coverage"] = coverage
+    if evidence:
+        record["evidence"] = evidence
+    if alternatives:
+        record["interpretations"] = interpretation_comparison(record, swath, alternatives)
     with TemporaryDirectory(prefix=".scarpkit-", dir=parent) as temp:
         work = Path(temp)
         csv = work / "profile.csv"
@@ -89,6 +101,33 @@ def export_measurement(
     return destination
 
 
+def interpretation_comparison(record, swath, alternatives):
+    entries = []
+    for alternative in alternatives:
+        entry = sk.measurement_record(
+            swath.distance, swath.mean, unit=record["unit"], source=record["source"],
+            notes=alternative.notes, **alternative.parameters,
+        )
+        # All alternatives refer to the profile and software at the root of the report.
+        for key in ("profile", "software", "source", "schema_version", "unit"):
+            del entry[key]
+        entry["name"] = alternative.name
+        entry["evidence"] = alternative.evidence
+        entry["coverage"] = swath.coverage_summary(
+            alternative.parameters["upper_range"], alternative.parameters["lower_range"]
+        )
+        entries.append(entry)
+    values = [record["metrics"]["vertical_separation"],
+              *(entry["metrics"]["vertical_separation"] for entry in entries)]
+    return {
+        "definition": "Observed range across the exported measurement and named alternatives on this profile.",
+        "minimum_vs": min(values),
+        "maximum_vs": max(values),
+        "span": max(values) - min(values),
+        "alternatives": entries,
+    }
+
+
 def write_transect(path, crs, metadata, record):
     layer = QgsVectorLayer("LineString", "transect", "memory")
     layer.setCrs(crs)
@@ -111,6 +150,30 @@ def write_transect(path, crs, metadata, record):
         "flags": ", ".join(stability["reasons"]),
         "coverage_review": ", ".join(affected),
     }
+    if metrics["spatial_uncertainty"] is not None:
+        spatial = metrics["spatial_uncertainty"]
+        data.update(
+            spatial_sd_m=spatial["standard_error"],
+            elevation_sigma_m=spatial["elevation_sigma"],
+            correlation_length_m=spatial["correlation_length"],
+        )
+    if metrics["center_uncertainty"] is not None:
+        center_error = metrics["center_uncertainty"]
+        data.update(
+            combined_sd_m=center_error["standard_error"],
+            center_sigma_m=center_error["center_sigma"],
+            center_gap_probability=center_error["gap_probability"],
+            center_review=", ".join(center_error["reasons"]),
+        )
+    if metrics["surface_review"] is not None:
+        surface = metrics["surface_review"]
+        data.update(
+            surface_tolerance_m=surface["tolerance"],
+            upper_half_span_m=surface["upper"]["projection_span"],
+            lower_half_span_m=surface["lower"]["projection_span"],
+            upper_surface_review=surface["upper"]["status"],
+            lower_surface_review=surface["lower"]["status"],
+        )
     provider = layer.dataProvider()
     provider.addAttributes(
         [

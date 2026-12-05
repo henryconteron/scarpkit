@@ -1,4 +1,4 @@
-__version__ = "0.2.0rc2"
+__version__ = "0.2.0rc3.dev7"
 
 from .morphometry import ScarpMetrics, measure_scarp
 from .plotting import plot_scarp
