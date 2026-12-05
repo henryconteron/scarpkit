@@ -16,7 +16,10 @@ TOLERANCE_M = 0.20
 
 def read_csv(path):
     with path.open(encoding="utf-8-sig", newline="") as stream:
-        return list(csv.DictReader(stream))
+        header = stream.readline()
+        stream.seek(0)
+        delimiter = ";" if ";" in header and "," not in header else ","
+        return list(csv.DictReader(stream, delimiter=delimiter))
 
 
 def verify_report(folder, case, reference):
@@ -41,6 +44,8 @@ def verify_report(folder, case, reference):
         if not np.isclose(sampling[name], expected, rtol=0, atol=1e-6):
             raise ValueError(f"{name} differs from the fixed protocol")
     start, end = np.asarray(sampling["start"]), np.asarray(sampling["end"])
+    if any(point.shape != (2,) or not np.isfinite(point).all() for point in (start, end)):
+        raise ValueError("Invalid transect coordinates")
     expected_mid = np.array([float(reference["easting"]), float(reference["northing"])])
     angle = np.deg2rad(float(reference["bearing"]))
     expected_direction = np.array([np.cos(angle), -np.sin(angle)])
@@ -56,11 +61,9 @@ def verify_report(folder, case, reference):
         atol=1e-6,
     ):
         raise ValueError("Exported result does not replay")
-    if any(
-        region["incomplete_positions"]
-        for name, region in report["coverage"]["regions"].items()
-        if name != "profile"
-    ):
+    regions = report["coverage"]["regions"]
+    if any(regions[name]["positions"] <= 0 or regions[name]["incomplete_positions"]
+           for name in ("upper_window", "lower_window", "scarp_face")):
         raise ValueError("Incomplete DEM coverage in the measured section")
     return actual
 
@@ -80,6 +83,8 @@ def score(submissions, references):
             description = (row.get("observaciones") or "").strip()
             if status == "abstencion" and not description:
                 status = "abstencion_sin_motivo"
+            elif status and status not in ("abstencion", "medido"):
+                status = "invalid_status"
             attempt = {
                 "operator": folder.name,
                 "case": case,
@@ -120,6 +125,24 @@ def score(submissions, references):
     return attempts, pairs
 
 
+def summarize_cases(attempts):
+    for case in dict.fromkeys(row["case"] for row in attempts):
+        rows = [row for row in attempts if row["case"] == case]
+        values = [row["vs_m"] for row in rows if row["status"] == "verified"]
+        span = max(values) - min(values) if len(values) >= 2 else None
+        yield {
+            "case": case,
+            "sector": rows[0]["sector"],
+            "assigned": len(rows),
+            "verified": len(values),
+            "abstentions": sum(row["status"].startswith("abstencion") for row in rows),
+            "missing": sum(row["status"] == "missing" for row in rows),
+            "invalid": sum(row["status"].startswith("invalid") for row in rows),
+            "span_m": span,
+            "within_tolerance": span <= TOLERANCE_M if span is not None else None,
+        }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("submissions", type=Path)
@@ -134,6 +157,7 @@ def main():
         raise ValueError("No operator submission directories were found")
     args.output.mkdir(parents=True, exist_ok=True)
     write_csv(args.output / "intentos.csv", attempts)
+    write_csv(args.output / "casos.csv", list(summarize_cases(attempts)))
     pair_path = args.output / "pares.csv"
     if pairs:
         write_csv(pair_path, pairs)

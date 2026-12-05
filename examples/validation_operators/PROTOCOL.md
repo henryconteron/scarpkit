@@ -15,3 +15,25 @@ Para la comprobación adicional se repetirán los criterios de selección excluy
 Se propone un piloto con tres operadores humanos, que midan todos los casos por separado, una sola vez, con el mismo paquete y sin consultar referencias ni resultados ajenos. Se registra versión de QGIS, experiencia, tiempo de instalación y resolución o abstención por caso. La guía de transecto y sus parámetros se mantienen fijos. Cada persona elige las superficies y el centro y guarda el JSON original del complemento. Esto mide variabilidad de interpretación con transectos fijos. Una segunda ronda con diseño libre permitiría medir también la variabilidad de trazado.
 
 El piloto usa 0,20 m como tolerancia de comparación de campo y de diferencia entre dos personas. Es un umbral operativo para este ejercicio. Cada estudio debe elegir su tolerancia según su objetivo y la precisión de su referencia. Para cada sector se registran proporción resuelta, sesgo, error absoluto medio, proporción dentro de tolerancia y distribución de diferencias absolutas emparejadas entre personas. Se conserva la clasificación de comparabilidad geomorfológica registrada antes de abrir las referencias. Un caso con varias estructuras plausibles o superficies sin correlación debe quedar como abstención razonada. La prueba humana queda abierta hasta recibir las exportaciones.
+
+## Coordinación del piloto con la versión publicada
+
+Entrega el mismo `nura_piloto.zip` a los tres operadores. El paquete contiene los diez recortes con cobertura de la cohorte original, códigos nuevos en orden aleatorio y el ZIP de QGIS de la versión que se evalúa. Conserva `coordinacion_casos.csv` por separado. La tabla enlaza los códigos con los controles publicados. Las coordenadas de los datos permiten identificar el sitio, de modo que se solicita que los participantes se abstengan de consultar las referencias y que anoten cualquier conocimiento previo de los casos.
+
+Antes de iniciar, registra la versión y el SHA-256 del ZIP, el plazo y el canal privado de entrega. Asigna códigos a los participantes y mantén sus datos de contacto separados de las mediciones. Aclara que se publicarán resultados del piloto resumidos y acuerda con ellos cualquier uso de notas textuales o identificación. Guarda los archivos originales. Si una persona solicita aclaraciones de procedimiento, comparte la misma aclaración con el grupo antes del cierre sin orientar la elección de superficies o centro.
+
+En el resumen principal, registra cuántos de los diez casos tienen tres mediciones válidas y cuántos de esos casos tienen un rango entre operadores de hasta 0,20 m. Presenta también el número que cumple ambas condiciones sobre el total de diez. Conserva los casos con solo dos valores y sus diferencias en la tabla descriptiva. Los pares de un mismo caso comparten mediciones y se interpretan como observaciones relacionadas. Compara aparte con la componente de campo. Describe los problemas de cobertura, de interpretación y de instalación, y cualquier desviación acordada antes de examinar las referencias. La muestra sirve para diagnosticar el flujo con transectos fijos en Nura. Una decisión de versión estable debe tomar en cuenta las causas de las discrepancias y el alcance de uso que se quiera declarar.
+
+Para generar el paquete desde los datos de la cohorte y el ZIP descargado de GitHub:
+
+```sh
+python examples/validation_operators/prepare_pilot.py --plugin ruta/scarpkit-qgis-0.2.0rc3.dev7.zip --output dist/piloto-nura
+```
+
+Después del cierre, coloca las carpetas con los códigos de operador en `entregas` y usa la misma versión de scarpkit que contiene el paquete:
+
+```sh
+python examples/validation_operators/score.py entregas --crops dist/piloto-nura/coordinacion_casos.csv --output evaluacion_nura
+```
+
+`intentos.csv` conserva cada intento, `casos.csv` recoge el número de medidas válidas y el rango por caso, `pares.csv` detalla las diferencias entre personas y `resumen.csv` agrupa por sector. Las tablas de trabajo pueden contener observaciones de participantes y sirven para preparar el resumen público.

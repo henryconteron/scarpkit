@@ -1,5 +1,13 @@
 # Prueba de extremo a extremo en Nura
 
+## Piloto con operadores
+
+Descarga el [ZIP del piloto](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev7/nura_piloto.zip). Contiene scarpkit `0.2.0rc3.dev7`, diez casos codificados, la guía y las plantillas de entrega. Completa las mediciones sin consultar los resultados de diagnóstico de este repositorio. Envía los archivos a la coordinación por el canal privado acordado. [Guía para participantes](GU%C3%8DA.md) · [SHA-256 del ZIP](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev7/nura_piloto.sha256)
+
+La coordinación conserva la correspondencia de los códigos del piloto con los controles de campo y la usa al cerrar la ronda. [Protocolo y comando de evaluación](PROTOCOL.md#coordinación-del-piloto-con-la-versión-publicada) · [Evaluador](score.py)
+
+## Cohorte y datos
+
 El piloto amplía el ensayo desde DEM a una ruptura distinta de Lost River y Wyoming. Se usaron los modelos de fotogrametría UAV de 2018 y los controles de campo de la ruptura de 2008 en Kirguistán. El [protocolo](PROTOCOL.md) fija la selección de 12 casos en cuatro tramos antes de extraer los perfiles. Las celdas de los recortes provienen de las cuadrículas originales, en EPSG:32643, con resoluciones de aproximadamente 4 a 6 cm en la muestra. [Patyniak et al., 2024](https://doi.org/10.1029/2024TC008360) · [DSM original](https://doi.org/10.5069/G9ZW1J4C) · [Controles de campo](https://doi.org/10.5281/zenodo.17207376)
 
 ## Resultados del diagnóstico técnico
@@ -42,7 +50,7 @@ python examples/validation_operators/run_nura.py
 python examples/validation_operators/sensitivity.py
 ```
 
-`run_nura.py` exporta la figura, los informes JSON y un ZIP ciego. Comparte **solo ese ZIP** con operadores. `sensitivity.py` usa los perfiles JSON para producir la gráfica y las dos tablas de perturbaciones. La prueba técnica `check_qgis.py` verifica el mismo paquete con el Python de QGIS. Recibe como argumento el directorio de datos.
+`run_nura.py` exporta la figura, los informes JSON y el ZIP usado en el diagnóstico técnico. `prepare_pilot.py` prepara los casos codificados para participantes y guarda el manifiesto de coordinación aparte. `sensitivity.py` usa los perfiles JSON para producir la gráfica y las dos tablas de perturbaciones. `check_qgis.py` verifica el paquete de diagnóstico con el Python de QGIS. Recibe como argumento el directorio de datos.
 
 Para repetir la segunda cohorte, copia los archivos originales de origen al nuevo directorio de datos y ejecuta:
 
@@ -57,4 +65,4 @@ python examples/validation_operators/window_review.py dist/validation/nura dist/
 
 La simulación documentada incluye cinco reglas de interpretación y trazado en Nura y Lost River. Sus medidas, abstenciones, avisos y repetición en QGIS permiten diseñar la prueba humana con ejemplos de acuerdo y discrepancia. [Protocolo ejecutado y resultados](SIMULATION.md)
 
-Cada operador devuelve una carpeta con su código y los archivos que indica la guía del ZIP. Reúne las carpetas bajo un mismo directorio. Ejecuta `python examples/validation_operators/score.py ruta/al/directorio`. El programa verifica la geometría ensayada y reproduce cada cálculo antes de tabular resultados. Informa los casos ausentes, los abstenidos, las diferencias frente a los controles y las diferencias entre pares de operadores. Las comparaciones entre personas quedan pendientes hasta recibir sus mediciones.
+Cada operador devuelve una carpeta con su código y los archivos que indica la guía del ZIP. La coordinación reúne las carpetas y ejecuta el evaluador con su manifiesto privado según el [protocolo](PROTOCOL.md#coordinación-del-piloto-con-la-versión-publicada). El programa verifica la geometría y reproduce cada cálculo. Tabula los casos ausentes, las abstenciones, las diferencias frente a campo y el acuerdo por caso y entre pares de operadores. La comparación entre personas queda pendiente hasta recibir sus mediciones.
