@@ -4,7 +4,7 @@ Complemento de escritorio para obtener un perfil transversal a partir de un DEM 
 
 ## Instalación y medición
 
-1. Desde este repositorio ejecuta `python qgis_plugin/build_zip.py` para construir `dist/scarpkit_qgis.zip`.
+1. Descarga el ZIP de scarpkit desde GitHub. Si trabajas desde el código fuente, ejecuta `python qgis_plugin/build_zip.py` para crear `dist/scarpkit_qgis.zip`. [Descargar scarpkit para QGIS](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev7/scarpkit-qgis-0.2.0rc3.dev7.zip)
 2. En QGIS abre **Complementos → Administrar e instalar complementos → Instalar desde ZIP** y selecciona ese archivo. Abre **Complementos → scarpkit**.
 3. Añade un GeoTIFF con CRS proyectado. En el panel elige el DEM y confirma la unidad de elevación según la fuente. El programa convierte distancias y elevaciones a metros. **Width** es el ancho total de la franja. Con ancho cero se muestrea una línea. **Step** es el espaciado máximo en ambos ejes.
 4. Pulsa **Draw transect** y marca los dos extremos en el mapa. El primero corresponde a las distancias negativas del perfil. Para una sección perpendicular a una falla, selecciona una entidad lineal en QGIS, indica **Fault layer**, **Station (%)** y **Length (m)** y pulsa **Use selected line**. La estación se mide desde el inicio de la línea.
@@ -28,7 +28,7 @@ Selecciona otra combinación geológicamente plausible de ventanas, centro o aju
 
 Las alternativas se conservan durante la sesión del complemento para cada perfil muestreado. Cambiar el ancho, el paso o las cotas del DEM produce un perfil distinto. **Export measurement** archiva las alternativas en `measurement.json` junto con su evidencia, cobertura y parámetros. La figura y la geometría exportadas muestran la medición activa. Puedes repetir cada alternativa usando `measure_scarp(**report["profile"], **alternative["parameters"])`, donde `alternative` es una entrada de `report["interpretations"]["alternatives"]`.
 
-Desde `0.2.0rc3.dev5`, las notas se conservan por perfil junto con su evidencia. La revisión de sesión identifica también la ubicación del archivo DEM, para distinguir levantamientos con nombres iguales. Cambiar las ventanas o el centro desactiva inmediatamente el guardado y la exportación del resultado anterior mientras se recalcula la medición.
+Las notas y la evidencia se conservan por perfil. La sesión también registra la ruta del DEM para distinguir levantamientos con el mismo nombre. Al cambiar las ventanas o el centro, la exportación y la opción de guardar una alternativa se desactivan mientras se recalcula la medición. Puedes seguir guardando la sesión con las selecciones pendientes.
 
 ## Alcance actual
 
@@ -49,5 +49,7 @@ Para comparar transectos distintos en el mapa, añade los GeoPackage exportados 
 La versión de desarrollo también ofrece **Center SD (m)**. Requiere un centro elegido explícitamente y los parámetros del modelo espacial. La posición se modela como normal e independiente de los errores de elevación. El PDF y el JSON informan la desviación combinada y los avisos geométricos. **Fixed** mantiene la posición fija. Registra la procedencia de la desviación en las notas. [Ecuaciones, hipótesis y simulación](../docs/center-uncertainty.md)
 
 Puedes practicar con el [DEM real de Lost River y su referencia archivada](../examples/data/lost_river_demo/README.md). La guía identifica el depósito, la licencia, los parámetros y el valor esperado de aproximadamente 0,45 m. Si reconstruyes `dist/lost_river_demo.zip`, pasa su ruta mediante la variable `SCARPKIT_LOST_RIVER_DEMO` para comprobar también el caso publicado en QGIS.
+
+Para el piloto de Nura, usa el ZIP para participantes. Incluye los casos codificados, el complemento y las plantillas de entrega. [Paquete del piloto](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev7/nura_piloto.zip) · [Guía para participantes](../examples/validation_operators/GU%C3%8DA.md)
 
 Prepara el recorte original con `python examples/prepare_pyosp.py`. Tras construir el ZIP, ejecuta `qgis_plugin/smoke_qgis.py` con el Python de QGIS. La prueba levanta QGIS en modo offscreen. Comprueba la selección interactiva y los cuatro archivos exportados en un DEM sintético de 3 m de separación con elevaciones en pies topográficos estadounidenses. También compara las 401 muestras del perfil de Teton con el CSV de referencia de scarpkit y recupera 149,80 m con las ventanas del ejemplo. Esa cifra comprueba la concordancia entre el complemento y la biblioteca sobre el mismo DEM y los mismos parámetros.
