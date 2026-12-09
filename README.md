@@ -8,7 +8,7 @@
 
 Explore topographic profiles, measure vertical separation between fitted surfaces, and export the geometry, elevation samples and fitting choices needed to reproduce each result.
 
-**[Download the QGIS plugin](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev14/scarpkit-qgis-0.2.0rc3.dev14.zip)** · [Installation](#install-in-qgis) · [Porotoyacu figures](#porotoyacu-qgis-workflow) · [Python example](#run-the-included-teton-example) · [Citation](#citation)
+**[Download the QGIS plugin](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev14/scarpkit-qgis-0.2.0rc3.dev14.zip)** · [Installation](#install-in-qgis) · [QGIS screenshots and PDFs](#porotoyacu-qgis-workflow) · [Python example](#run-the-included-teton-example) · [Citation](#citation)
 
 Current QGIS pre-release `0.2.0rc3.dev14`, tested with the Porotoyacu Fault on QGIS 3.34.15 and 4.4.0 for Windows.
 
@@ -44,6 +44,22 @@ Change the interface under **Plugins → scarpkit → Language… / Idioma…**.
 ![Scarpkit in QGIS with the Porotoyacu Fault, a drawn transect, four workflow tabs, and a swath profile showing mean and minimum–maximum elevations.](docs/qgis-profile-explorer.png)
 
 *Porotoyacu Fault, Ecuador. The screenshot shows a drawn profile with a 700 m swath. The curve represents the mean elevation, and the shaded band spans the minimum and maximum elevations across the swath.*
+
+### Transect series, measurement and export
+
+![QGIS transect series tab with nine profiles perpendicular to the Porotoyacu Fault and the active elevation profile below the map.](docs/porotoyacu/qgis-porotoyacu-transects.png)
+
+*Generate a series along the fault trace. This example uses 300 m spacing and 900 m transects. The plot displays the active transect.*
+
+![QGIS scarp measurement tab with upper and lower fitting windows, projected surface fits and a vertical separation arrow.](docs/porotoyacu/qgis-porotoyacu-scarp.png)
+
+*Choose the upper and lower fitting windows and the projection center. The arrow marks the vertical separation between the two fitted surfaces at that center.*
+
+![QGIS export tab with three transects selected and controls for PDF layout, print scale and vertical exaggeration.](docs/porotoyacu/qgis-porotoyacu-export.png)
+
+*Select the transects for a map plate and set the horizontal print scale and vertical exaggeration before exporting.*
+
+### Exported PDFs
 
 The figures below were exported from the installed plugin using the Porotoyacu DEMs. The 300 m swath in the PDF follows a separate line. The clean-profile test on Windows also verified that the scarp fitting windows and center are restored when returning to the measurement and that its JSON exports successfully.
 
