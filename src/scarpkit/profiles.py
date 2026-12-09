@@ -156,8 +156,8 @@ def _axis(span: float, step: float, span_roundoff: float = 0.0) -> np.ndarray:
     return np.linspace(-span / 2, span / 2, int(np.ceil(ratio)) + 1)
 
 
-def _sample_swath(dem_data, rows, cols, distance, width, azimuth_deg) -> SwathProfile:
-    """Reduce a bilinearly sampled grid. Rows and columns refer to pixel corners."""
+def _interpolate_grid(dem_data, rows, cols):
+    """Interpolate at pixel-corner coordinates, requiring valid bilinear support."""
     valid = np.isfinite(dem_data)
     indices = [rows - 0.5, cols - 0.5]
     sampled = map_coordinates(
@@ -168,6 +168,15 @@ def _sample_swath(dem_data, rows, cols, distance, width, azimuth_deg) -> SwathPr
             valid.astype(float), indices, order=1, mode="constant", cval=0
         )
         sampled[support < 1 - 1e-12] = np.nan
+    return sampled
+
+
+def _sample_swath(dem_data, rows, cols, distance, width, azimuth_deg) -> SwathProfile:
+    sampled = _interpolate_grid(dem_data, rows, cols)
+    return _reduce_swath(sampled, distance, width, azimuth_deg)
+
+
+def _reduce_swath(sampled, distance, width, azimuth_deg) -> SwathProfile:
     counts = np.count_nonzero(np.isfinite(sampled), axis=0)
     if not counts.any():
         raise ValueError("La franja no tiene muestras válidas dentro del DEM.")

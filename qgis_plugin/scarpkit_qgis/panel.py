@@ -29,7 +29,7 @@ from qgis.PyQt.QtWidgets import (
 
 from .engine import mark_incomplete_coverage, sk
 from .export import export_measurement
-from .raster import ELEVATION_UNITS, raster_info, sample_raster
+from .raster import ELEVATION_UNITS, elevation_unit_for_band, raster_info, sample_raster
 from .review import (
     Interpretation,
     ProfileReview,
@@ -280,25 +280,8 @@ class ScarpPanel(QDockWidget):
                 self.set_status(str(exc), error=True)
 
     def band_changed(self):
-        layer = self.dem.currentLayer()
-        index = 0
-        if layer is not None:
-            try:
-                dataset, _, _ = raster_info(layer)
-                unit = (
-                    dataset.GetRasterBand(self.band.value())
-                    .GetUnitType()
-                    .strip()
-                    .lower()
-                )
-                if unit in ("m", "meter", "meters", "metre", "metres"):
-                    index = 1
-                elif unit in ("us survey foot", "us survey feet", "us-ft", "ftus"):
-                    index = 3
-                # Plain "ft" can refer to either foot. Leave it for the user to confirm.
-            except (ValueError, RuntimeError):
-                pass
-        self.elevation_unit.setCurrentIndex(index)
+        unit = elevation_unit_for_band(self.dem.currentLayer(), self.band.value())
+        self.elevation_unit.setCurrentIndex(self.elevation_unit.findText(unit) if unit else 0)
         self.settings_changed()
 
     def settings_changed(self):
@@ -674,7 +657,7 @@ class ScarpPanel(QDockWidget):
         self.review, self.swath, self.crs = state["review"], state["swath"], state["crs"]
         self.notes.setText(self.review.notes)
         del blockers
-        placement = {k: meta[k] for k in ("placement", "fault_layer", "fault_feature_id",
+        placement = {k: meta[k] for k in ("placement", "source", "fault_layer", "fault_feature_id",
                      "station_fraction", "station_chainage_m") if k in meta}
         self.geometry = (meta["start"], meta["end"], placement)
         self.resample.setEnabled(layer is not None)

@@ -4,13 +4,31 @@ Complemento de escritorio para obtener un perfil transversal a partir de un DEM 
 
 ## Instalación y medición
 
-1. Descarga el ZIP de scarpkit desde GitHub. Si trabajas desde el código fuente, ejecuta `python qgis_plugin/build_zip.py` para crear `dist/scarpkit_qgis.zip`. [Descargar scarpkit para QGIS](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev7/scarpkit-qgis-0.2.0rc3.dev7.zip)
+1. Descarga el ZIP de scarpkit desde GitHub. Si trabajas desde el código fuente, ejecuta `python qgis_plugin/build_zip.py` para crear `dist/scarpkit_qgis.zip`. [Descargar scarpkit para QGIS](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev10/scarpkit-qgis-0.2.0rc3.dev10.zip)
 2. En QGIS abre **Complementos → Administrar e instalar complementos → Instalar desde ZIP** y selecciona ese archivo. Abre **Complementos → scarpkit**.
 3. Añade un GeoTIFF con CRS proyectado. En el panel elige el DEM y confirma la unidad de elevación según la fuente. El programa convierte distancias y elevaciones a metros. **Width** es el ancho total de la franja. Con ancho cero se muestrea una línea. **Step** es el espaciado máximo en ambos ejes.
 4. Pulsa **Draw transect** y marca los dos extremos en el mapa. El primero corresponde a las distancias negativas del perfil. Para una sección perpendicular a una falla, selecciona una entidad lineal en QGIS, indica **Fault layer**, **Station (%)** y **Length (m)** y pulsa **Use selected line**. La estación se mide desde el inicio de la línea.
 5. Arrastra primero sobre la superficie superior y luego sobre la inferior. En el selector de la gráfica puedes volver a dibujar cualquiera de las ventanas. Usa **Click measurement center** para fijar el centro o **Auto center** para que el ajuste lo estime. La figura muestra las ventanas, las rectas, la flecha de separación y los avisos. Puedes elegir ajuste robusto o mínimos cuadrados.
 6. Abre **Evidence…** para registrar cómo correlacionaste las superficies, qué sustenta el centro elegido, la procedencia del modelo de elevación, su datum vertical y los controles o limitaciones de calidad. El formulario muestra el tamaño de celda del ráster cargado y el espaciado solicitado para muestrear el perfil. Los campos son opcionales y se guardan en el JSON.
 7. Pulsa **Export measurement**. Cada exportación crea una carpeta nueva con `transect.gpkg`, `profile.csv`, `profile.pdf` y `measurement.json`. El JSON registra el CRS, los extremos, la banda, la unidad vertical original, el tamaño de celda en metros, los parámetros y la versión del cálculo. El SHA-256 de la ventana usa celdas en orden de fila, Float64 little endian, con datos inválidos normalizados a NaN, antes de escala y conversión.
+
+## Explorar perfiles
+
+En la versión de desarrollo, abre **Complementos → scarpkit → Explorar perfiles**. El panel se acopla debajo del mapa. Elige un DEM local con CRS proyectado, la banda y su unidad vertical. Selecciona una capa de líneas si quieres recorrer geometrías existentes.
+
+- **Dibujar** añade vértices con el botón izquierdo y termina con el derecho. **Elegir en el mapa** permite cambiar de línea haciendo clic dentro de la capa elegida. **Usar línea seleccionada** abre la entidad ya seleccionada en QGIS.
+- La gráfica sigue toda la polilínea. Su eje horizontal empieza en cero en el primer vértice. Mueve el puntero por la gráfica para ubicar la muestra en el mapa, o recorre la línea en el mapa para consultar la distancia, elevación y cobertura en la gráfica.
+- **Ancho total (m)** en cero muestrea el eje. Un ancho mayor toma muestras a ambos lados y muestra su media y la banda entre el mínimo y el máximo. El paso limita el espaciado de las muestras longitudinales y transversales. El panel informa las posiciones con cobertura parcial. La gráfica deja huecos donde faltan todas las muestras.
+- **Generar transectos** usa la línea activa como guía. Elige **Perpendicular a la traza** para seguir la orientación local o **Azimut fijo** para usar un rumbo común desde el norte de cuadrícula del DEM. Define la separación y longitud en metros. Las estaciones parten del inicio de la traza y avanzan por la separación indicada. Si la traza es más corta que la separación, el único perfil se ubica en su punto medio.
+- QGIS crea una capa temporal con las líneas, sus estaciones y azimuts. El explorador pasa a esa capa y calcula el perfil de cada transecto al seleccionarlo. El ancho y el paso siguen aplicándose. Para conservar las geometrías, guarda la capa como un GeoPackage desde QGIS.
+- **Medir escarpe** envía el transecto recto activo al panel de medición con su DEM, banda, unidad, ancho y paso.
+- **Volver a la traza** recupera la línea que dio origen a la serie, incluida una dibujada a mano. Puedes cambiar la separación o la orientación y generar otra serie desde la misma traza. Si la traza proviene de una capa, se usa su geometría actual.
+
+Explorar y medir un transecto recto usan la misma cuadrícula de muestras. La distancia del explorador parte del primer extremo y la de la medición parte del punto medio. Si el rectángulo que abarca la medición supera seis millones de celdas, el complemento lee ventanas alrededor de las muestras. El JSON guarda la posición, el tamaño y el SHA-256 de cada ventana en `sampling.masked_raw_windows`.
+
+El perfil incluye los vértices donde cambia la dirección, incluso con un paso de muestreo grueso. Si editas la geometría seleccionada, el perfil se recalcula. Al borrar la entidad se limpia la gráfica. En trazas cerradas, la serie usa la dirección a ambos lados del cierre y cuenta la estación de inicio una sola vez.
+
+Activa **Solo en extensión del DEM** para conservar las secciones cuya línea o franja toca la huella del ráster. Se mantiene la distancia sobre la traza original. Dentro de esa huella puede haber celdas sin datos. Consulta los recuentos de muestras válidas en la gráfica.
 
 ## Guardar y reabrir la sesión
 

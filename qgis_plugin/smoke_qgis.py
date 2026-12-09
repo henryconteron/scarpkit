@@ -1,5 +1,6 @@
 """Exercise the packaged plugin in the QGIS desktop runtime."""
 
+import hashlib
 import json
 import os
 import sys
@@ -17,6 +18,8 @@ from matplotlib.backend_bases import MouseEvent
 from osgeo import gdal, ogr, osr
 from qgis.core import (
     QgsApplication,
+    QgsCoordinateReferenceSystem,
+    QgsCoordinateTransform,
     QgsFeature,
     QgsGeometry,
     QgsHillshadeRenderer,
@@ -26,8 +29,9 @@ from qgis.core import (
     QgsVectorLayer,
 )
 from qgis.gui import QgsMapCanvas
-from qgis.PyQt.QtCore import Qt, QTimer
+from qgis.PyQt.QtCore import QPoint, Qt, QTimer
 from qgis.PyQt.QtGui import QFont, QFontDatabase
+from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QApplication, QLineEdit, QMainWindow, QTableWidget
 
 
@@ -83,6 +87,286 @@ def use_dialog(button, interact):
         raise errors[0]
 
 
+def verify_profile_sampling(dem):
+    from scarpkit_qgis.profile_path import ProfilePath
+    from scarpkit_qgis.raster import sample_profile_grid
+
+    points = [(500020, 4900020), (500060, 4900020), (500060, 4900060),
+              (500020, 4900060), (500020, 4900020)]
+    path = ProfilePath(ProfilePath.line_geometry(points), dem.crs(), dem.crs(), 1)
+    stations, _, _ = path.transects(40, 20)
+    np.testing.assert_equal(stations, [0, 40, 80, 120])
+    np.testing.assert_allclose(path.tangents(np.array([0, 160])), [[2**-0.5, -2**-0.5]] * 2)
+    swath = path.sample(gdal.Open(dem.source()), 1, "US survey feet", 0, 100)
+    np.testing.assert_equal(swath.distance, [0, 40, 80, 120, 160])
+    for middle, expected in ((500080, True), (500200, False)):
+        line = ProfilePath.line_geometry([(500040, 4900160), (middle, 4900160), (500160, 4900160)])
+        assert ProfilePath(line, dem.crs(), dem.crs(), 1).is_straight == expected
+    shallow_bend = ProfilePath.line_geometry([(500040, 4900160), (500100, 4900160.001), (500160, 4900160)])
+    assert not ProfilePath(shallow_bend, dem.crs(), dem.crs(), 1).is_straight
+
+    # The diagonal spans more than six million pixels but involves few samples.
+    # Check cell centres, interpolation across a tile seam, masked neighbours,
+    # affine rotation, band conversion, and both outside edges on the same grid.
+    size = 2600
+    ds = gdal.GetDriverByName("MEM").Create("", size, size, 2, gdal.GDT_Int16)
+    gt = (1000, 2, 1, 2000, 1, -2)
+    ds.SetGeoTransform(gt)
+    band = ds.GetRasterBand(2)
+    band.Fill(20)
+    band.SetScale(2)
+    band.SetOffset(4)
+    band.SetNoDataValue(-999)
+    band.WriteArray(np.array([[40]], dtype=np.int16), 512, 512)
+    band.WriteArray(np.array([[-999]], dtype=np.int16), 1024, 1024)
+    p = np.array([[-1, 0.5, 512.0, 512.5, 1024.0, 2599.5, 2600.0]])
+    east, north = gt[0] + 3 * p, gt[3] - p
+    values = sample_profile_grid(ds, 2, east, north, "international feet")
+    np.testing.assert_allclose(values, np.array([[np.nan, 44, 54, 84, np.nan, 44, np.nan]]) * 0.3048)
+
+
+def verify_long_measurement(explorer, dem):
+    work = Path(dem.source()).parent
+    path = work / "long.tif"
+    dataset = gdal.GetDriverByName("GTiff").Create(
+        str(path), 2600, 2600, 1, gdal.GDT_Byte, options=["TILED=YES", "COMPRESS=DEFLATE"]
+    )
+    dataset.SetProjection(dem.crs().toWkt())
+    dataset.SetGeoTransform((500000, 1, 0, 4903000, 0, -1))
+    band = dataset.GetRasterBand(1)
+    band.SetUnitType("m")
+    band.WriteArray(np.full((2600, 1300), 3, dtype=np.uint8))
+    band = dataset = None
+    layer = QgsRasterLayer(str(path), "Diagonal DEM")
+    project = QgsProject.instance()
+    project.addMapLayer(layer)
+    explorer.dem.setLayer(layer)
+    explorer.step.setValue(10)
+    explorer.width.setValue(30)
+    explorer.draw_button.click()
+    start, end = QgsPointXY(500025.5, 4902974.5), QgsPointXY(502574.5, 4900425.5)
+    for point in (start, end):
+        explorer.draw_tool.canvasClicked.emit(point, Qt.LeftButton)
+    explorer.draw_tool.canvasClicked.emit(end, Qt.RightButton)
+    assert explorer.measure_button.isEnabled()
+    explorer.measure_button.click()
+    panel = explorer.plugin.panel
+    assert panel.swath is not None, panel.status.text()
+    for field in ("mean", "median", "std", "min", "max", "valid_sample_counts"):
+        np.testing.assert_array_equal(getattr(panel.swath, field), getattr(explorer.swath, field))
+    np.testing.assert_equal(panel.swath.distance - panel.swath.distance[0], explorer.swath.distance)
+    drag(panel, -1300, -300)
+    drag(panel, 300, 1300)
+    out = panel.export_to(work)
+    report = json.loads((out / "measurement.json").read_text(encoding="utf-8"))
+    np.testing.assert_allclose(report["metrics"]["vertical_separation"], 3)
+    samples = np.genfromtxt(out / "profile.csv", names=True, delimiter=",")
+    np.testing.assert_array_equal(samples["elevation"], explorer.swath.mean)
+    windows = report["sampling"]["masked_raw_windows"]
+    assert 1 < len(windows) < 30
+    dataset = gdal.Open(str(path))
+    for window in windows:
+        raw = dataset.GetRasterBand(1).ReadAsArray(*window["col_row_width_height"])
+        assert hashlib.sha256(raw.astype("<f8").tobytes()).hexdigest() == window["sha256"]
+    dataset = None
+    panel.close()
+    explorer.dem.setLayer(dem)
+    explorer.width.setValue(0)
+    explorer.step.setValue(1)
+    project.removeMapLayer(layer.id())
+
+
+def verify_explorer(iface, dem):
+    from scarpkit_qgis import classFactory
+
+    canvas = iface.mapCanvas()
+    window = iface.mainWindow()
+    project = QgsProject.instance()
+    guides = QgsVectorLayer(f"LineString?crs={dem.crs().authid()}", "Test guides", "memory")
+    bent = [(500040, 4900080), (500100, 4900080), (500100, 4900140)]
+    straight = [(500040, 4900160), (500160, 4900160)]
+    features = []
+    for points in (bent, straight):
+        feature = QgsFeature()
+        feature.setGeometry(QgsGeometry.fromPolylineXY([QgsPointXY(*p) for p in points]))
+        features.append(feature)
+    assert guides.dataProvider().addFeatures(features)[0]
+    guides.updateExtents()
+    project.addMapLayer(guides)
+    canvas.setLayers([guides, dem])
+    explorer_plugin = classFactory(iface)
+    explorer_plugin.initGui()
+    explorer_plugin.explore_action.trigger()
+    explorer = explorer_plugin.explorer
+    window.resizeDocks([explorer], [310], Qt.Vertical)
+    QgsApplication.processEvents()
+    assert window.dockWidgetArea(explorer) == Qt.BottomDockWidgetArea
+    explorer.dem.setLayer(dem)
+    verify_profile_sampling(dem)
+    assert explorer.unit.currentData() == "US survey feet"
+    explorer.lines.setLayer(guides)
+    explorer.pick_button.click()
+
+    def map_click(x, y):
+        point = canvas.getCoordinateTransform().transform(x, y)
+        QTest.mouseClick(
+            canvas.viewport(), Qt.LeftButton, Qt.NoModifier,
+            QPoint(round(point.x()), round(point.y())),
+        )
+        QgsApplication.processEvents()
+
+    map_click(500070, 4900080)
+    assert explorer.swath is not None and np.isclose(explorer.path.length, 120)
+    np.testing.assert_allclose(explorer.path.coordinates(75), [500100, 4900095], rtol=0, atol=1e-8)
+    assert not explorer.measure_button.isEnabled()
+    np.testing.assert_allclose(explorer.swath.mean[75], 1.5, atol=1e-6)
+    explorer.graph.draw()
+    x, y = explorer.ax.transData.transform((75, 1.5))
+    hover = MouseEvent("motion_notify_event", explorer.graph, x, y)
+    explorer.graph.callbacks.process(hover.name, hover)
+    marker = explorer.marker.asGeometry().asPoint()
+    np.testing.assert_allclose([marker.x(), marker.y()], [500100, 4900095], rtol=0, atol=1e-8)
+    assert explorer.cursor_point.get_visible()
+
+    canvas.xyCoordinates.emit(QgsPointXY(500100, 4900117))
+    assert explorer.cursor_line.get_xdata()[0] == 97
+    assert explorer.cursor_point.get_visible()
+    canvas.xyCoordinates.emit(QgsPointXY(500170, 4900020))
+    assert not explorer.cursor_line.get_visible()
+    geographic = QgsCoordinateReferenceSystem("EPSG:4326")
+    to_map = QgsCoordinateTransform(dem.crs(), geographic, project)
+    canvas.setDestinationCrs(geographic)
+    canvas.xyCoordinates.emit(to_map.transform(QgsPointXY(500100, 4900117)))
+    assert explorer.cursor_line.get_xdata()[0] == 97 and explorer.cursor_point.get_visible()
+    marker = explorer.marker.asGeometry().asPoint()
+    assert marker.distance(to_map.transform(QgsPointXY(500100, 4900117))) < 1e-8
+    canvas.setDestinationCrs(dem.crs())
+    canvas.setExtent(dem.extent())
+
+    map_click(500070, 4900160)
+    assert explorer.lines.currentLayer() is guides and explorer.dem.currentLayer() is dem
+    assert explorer.measure_button.isEnabled()
+    assert not explorer.cursor_point.get_visible()
+    explorer.measure_button.click()
+    panel = explorer_plugin.panel
+    assert panel.swath is not None and len(panel.swath.distance) == 121
+    np.testing.assert_allclose(panel.swath.mean, explorer.swath.mean, atol=1e-9)
+    key = panel.profile_key
+    panel.restore_profile(list(panel.profiles).index(key))
+    panel.resample_profile()
+    assert panel.profile_key == key and panel.metadata["source"] == explorer.source.title
+    panel.draw()
+    explorer_plugin.map_tool.canvasClicked.emit(QgsPointXY(500040, 4900160), Qt.LeftButton)
+    explorer.draw_button.click()
+    assert not explorer_plugin.points and canvas.mapTool() is explorer.draw_tool
+    explorer.draw_tool.canvasClicked.emit(QgsPointXY(500040, 4900160), Qt.LeftButton)
+    panel.draw()
+    assert not explorer.draw_points and canvas.mapTool() is explorer_plugin.map_tool
+    explorer_plugin.map_tool.canvasClicked.emit(QgsPointXY(500040, 4900160), Qt.LeftButton)
+    canvas.setDestinationCrs(geographic)
+    assert not explorer_plugin.points and canvas.mapTool() is not explorer_plugin.map_tool
+    canvas.setDestinationCrs(dem.crs())
+    canvas.setExtent(dem.extent())
+    panel.close()
+
+    fid = explorer.source.feature_id
+    assert guides.startEditing()
+    assert guides.changeGeometry(fid, QgsGeometry.fromWkt("LINESTRING(500040 4900160,500090 4900160)"))
+    assert np.isclose(explorer.path.length, 50)
+    assert guides.rollBack()
+    assert np.isclose(explorer.path.length, 120)
+    assert guides.startEditing()
+    assert guides.deleteFeature(fid)
+    assert explorer.swath is None and not explorer.measure_button.isEnabled()
+    assert guides.rollBack()
+
+    masked_path = Path(dem.source()).with_name("explorer_partial.tif")
+    write_dem(masked_path, partial_coverage=True)
+    masked = QgsRasterLayer(str(masked_path), "Partial DEM")
+    project.addMapLayer(masked)
+    explorer.use_feature(guides.getFeature(fid))
+    explorer.dem.setLayer(masked)
+    assert np.isnan(explorer.swath.mean[-1]) and np.isfinite(explorer.swath.mean[0])
+    explorer.hover(SimpleNamespace(inaxes=explorer.ax, xdata=explorer.path.length))
+    assert not explorer.cursor_point.get_visible() and "0/1" in explorer.cursor_info.text()
+    explorer.dem.setLayer(dem)
+    assert np.isfinite(explorer.swath.mean).all()
+    project.removeMapLayer(masked.id())
+
+    explorer.draw_button.click()
+    for point in bent:
+        explorer.draw_tool.canvasClicked.emit(QgsPointXY(*point), Qt.LeftButton)
+    explorer.draw_tool.canvasClicked.emit(QgsPointXY(*bent[-1]), Qt.RightButton)
+    assert len(explorer.path.points) == 3
+    explorer.width.setValue(10)
+    explorer.width.editingFinished.emit()
+    assert explorer.swath.requested_samples_per_position == 11
+    assert explorer.swath.max[90] > explorer.swath.min[90]
+    explorer.spacing.setValue(30)
+    explorer.length.setValue(40)
+    explorer.generate_button.click()
+    series = explorer.lines.currentLayer()
+    stations = sorted(series.getFeatures(), key=lambda f: f["estacion_m"])
+    assert [f["estacion_m"] for f in stations] == [0, 30, 60, 90, 120]
+    assert all(np.isclose(f.geometry().length(), 40) for f in stations)
+    np.testing.assert_allclose([stations[0]["azimut_deg"], stations[-1]["azimut_deg"]], [180, 90])
+    assert explorer.swath is not None and explorer.swath.requested_samples_per_position == 11
+
+    canvas.setLayers([series, guides, dem])
+    map_click(500070, 4900070)
+    assert "estación 30 m" in explorer.status.text()
+    assert not explorer.generate_button.isEnabled()
+    explorer.guide_button.click()
+    assert explorer.lines.currentLayer() is guides and explorer.source.layer_id is None
+    np.testing.assert_array_equal(explorer.path.points, bent)
+    explorer.pick_button.click()
+    map_click(500070, 4900080)
+    explorer.orientation.setCurrentIndex(1)
+    explorer.azimuth.setValue(45)
+    explorer.generate_button.click()
+    fixed = explorer.lines.currentLayer()
+    np.testing.assert_allclose([f["azimut_deg"] for f in fixed.getFeatures()], 45)
+
+    screenshot = os.environ.get("SCARPKIT_EXPLORER_SCREENSHOT")
+    if screenshot:
+        canvas.setLayers([fixed, guides, dem])
+        middle = next(f for f in fixed.getFeatures() if f["estacion_m"] == 60.0)
+        explorer.use_feature(middle)
+        explorer.graph.draw()
+        distance = explorer.swath.distance[len(explorer.swath.distance) // 2]
+        elevation = explorer.swath.mean[len(explorer.swath.mean) // 2]
+        x, y = explorer.ax.transData.transform((distance, elevation))
+        hover = MouseEvent("motion_notify_event", explorer.graph, x, y)
+        explorer.graph.callbacks.process(hover.name, hover)
+        canvas.refresh()
+        canvas.waitWhileRendering()
+        QgsApplication.processEvents()
+        assert window.grab().save(screenshot)
+
+    explorer.guide_button.click()
+    assert explorer.source.layer_id == guides.id() and explorer.generate_button.isEnabled()
+    verify_long_measurement(explorer, dem)
+    explorer.draw_button.click()
+    for x in (499880, 500080):
+        explorer.draw_tool.canvasClicked.emit(QgsPointXY(x, 4900100), Qt.LeftButton)
+    explorer.draw_tool.canvasClicked.emit(QgsPointXY(500080, 4900100), Qt.RightButton)
+    explorer.orientation.setCurrentIndex(0)
+    explorer.spacing.setValue(50)
+    explorer.limit_extent.setChecked(True)
+    explorer.generate_button.click()
+    clipped = explorer.lines.currentLayer()
+    assert sorted(f["estacion_m"] for f in clipped.getFeatures()) == [150, 200]
+    assert explorer.swath is not None
+    project.removeMapLayer(clipped.id())
+    assert explorer.swath is None
+    explorer_plugin.unload()
+    QgsApplication.processEvents()
+    canvas.setLayers([dem])
+    for layer in (fixed, series, guides):
+        project.removeMapLayer(layer.id())
+    print("Explorer: selection, edits, rollback, DEM switch, cursor, closed traces, tiled swaths and series verified.")
+
+
 def run(work):
     root = Path(__file__).resolve().parents[1]
     with ZipFile(root / "dist/scarpkit_qgis.zip") as archive:
@@ -116,6 +400,7 @@ def run(work):
     plugin.initGui()
     main_window.resize(1450, 910)
     main_window.show()
+    verify_explorer(iface, dem)
     plugin.show_panel()
     panel = plugin.panel
     main_window.resizeDocks([panel], [620], Qt.Horizontal)

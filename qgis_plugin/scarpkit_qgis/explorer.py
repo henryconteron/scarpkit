@@ -1,0 +1,575 @@
+"""Browse elevation profiles and generate a series of transects in QGIS."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
+from matplotlib.figure import Figure
+from qgis.core import (
+    QgsCoordinateReferenceSystem,
+    QgsCoordinateTransform,
+    QgsCsException,
+    QgsFeature,
+    QgsField,
+    QgsFields,
+    QgsGeometry,
+    QgsMapLayerProxyModel,
+    QgsMemoryProviderUtils,
+    QgsPointXY,
+    QgsProject,
+    QgsWkbTypes,
+)
+from qgis.gui import (
+    QgsMapLayerComboBox,
+    QgsMapTool,
+    QgsMapToolEmitPoint,
+    QgsMapToolIdentifyFeature,
+    QgsRubberBand,
+)
+from qgis.PyQt.QtCore import QSignalBlocker, Qt, QVariant
+from qgis.PyQt.QtGui import QColor
+from qgis.PyQt.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDockWidget,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .panel import number
+from .profile_path import ProfilePath
+from .raster import Transect, check_sample_count, elevation_unit_for_band, raster_info
+
+
+@dataclass(frozen=True)
+class ProfileSource:
+    geometry: QgsGeometry
+    crs: QgsCoordinateReferenceSystem
+    title: str
+    layer_id: str | None = None
+    feature_id: int | None = None
+
+
+class ProfileExplorer(QDockWidget):
+    def __init__(self, plugin):
+        super().__init__("scarpkit · Explorar perfiles", plugin.iface.mainWindow())
+        self.setObjectName("ScarpkitProfileExplorer")
+        self.setAllowedAreas(Qt.BottomDockWidgetArea | Qt.TopDockWidgetArea)
+        self.plugin = plugin
+        self.canvas = plugin.canvas
+        self.source = None
+        self.path = self.swath = None
+        self.draw_points = []
+        self.previous_tool = None
+        self.watched_layer = None
+        self.guide = None
+        self.guide_layer_id = None
+        self.series_layer_id = None
+
+        self.line_band = QgsRubberBand(self.canvas, QgsWkbTypes.LineGeometry)
+        self.line_band.setColor(QColor("#047b75"))
+        self.line_band.setWidth(3)
+        self.draft_band = QgsRubberBand(self.canvas, QgsWkbTypes.LineGeometry)
+        self.draft_band.setColor(QColor("#047b75"))
+        self.draft_band.setLineStyle(Qt.DashLine)
+        self.marker = QgsRubberBand(self.canvas, QgsWkbTypes.PointGeometry)
+        self.marker.setColor(QColor("#ec730c"))
+        self.marker.setSecondaryStrokeColor(QColor("white"))
+        self.marker.setIcon(QgsRubberBand.ICON_CIRCLE)
+        self.marker.setIconSize(11)
+        self.marker.setZValue(self.line_band.zValue() + 1)
+
+        self.draw_tool = QgsMapToolEmitPoint(self.canvas)
+        self.draw_tool.canvasClicked.connect(self.draw_clicked)
+        self.draw_tool.deactivated.connect(self.clear_draft)
+        self.canvas.destinationCrsChanged.connect(self.map_crs_changed)
+        self.pick_tool = QgsMapToolIdentifyFeature(self.canvas)
+        self.pick_tool.featureIdentified[QgsFeature].connect(self.use_feature)
+
+        content = QWidget(self)
+        layout = QVBoxLayout(content)
+        self.setWidget(content)
+
+        self.dem = QgsMapLayerComboBox()
+        self.dem.setFilters(QgsMapLayerProxyModel.RasterLayer)
+        self.dem.setAllowEmptyLayer(True, "Selecciona un DEM")
+        self.dem.setLayer(None)
+        self.lines = QgsMapLayerComboBox()
+        self.lines.setFilters(QgsMapLayerProxyModel.LineLayer)
+        self.lines.setAllowEmptyLayer(True, "Selecciona una capa")
+        self.lines.setLayer(None)
+        self.band = QSpinBox()
+        self.band.setRange(1, 1)
+        self.unit = QComboBox()
+        self.unit.addItem("Confirmar unidad")
+        for title, unit in (
+            ("Metros", "metres"),
+            ("Pies internacionales", "international feet"),
+            ("Pies topográficos EE. UU.", "US survey feet"),
+        ):
+            self.unit.addItem(title, unit)
+        row = QHBoxLayout()
+        for label, widget in (
+            ("DEM", self.dem), ("Banda", self.band),
+            ("Unidad Z", self.unit), ("Capa de líneas", self.lines),
+        ):
+            row.addWidget(QLabel(label))
+            row.addWidget(widget, int(widget in (self.dem, self.lines)))
+        layout.addLayout(row)
+
+        self.width = number(0, maximum=100000)
+        self.step = number(1, minimum=0.001)
+        self.measure_button = QPushButton("Medir escarpe")
+        self.measure_button.setToolTip("Abrir un perfil recto en el panel de medición.")
+        row = QHBoxLayout()
+        self.draw_button = self.add_button(row, "Dibujar", self.start_drawing)
+        self.pick_button = self.add_button(row, "Elegir en el mapa", self.start_picking)
+        self.selected_button = self.add_button(row, "Usar línea seleccionada", self.use_selection)
+        for label, widget in (("Ancho total (m)", self.width), ("Paso máx. (m)", self.step)):
+            row.addWidget(QLabel(label))
+            row.addWidget(widget)
+        row.addStretch()
+        row.addWidget(self.measure_button)
+        layout.addLayout(row)
+
+        self.orientation = QComboBox()
+        self.orientation.addItems(["Perpendicular a la traza", "Azimut fijo"])
+        self.spacing = number(50, minimum=0.001)
+        self.length = number(100, minimum=0.001)
+        self.azimuth = number(90, maximum=359.999)
+        self.azimuth.setToolTip("Grados en sentido horario desde el norte de cuadrícula del DEM.")
+        self.azimuth.setEnabled(False)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Serie"))
+        row.addWidget(self.orientation)
+        for label, widget in (
+            ("Azimut (°)", self.azimuth),
+            ("Separación (m)", self.spacing),
+            ("Longitud (m)", self.length),
+        ):
+            row.addWidget(QLabel(label))
+            row.addWidget(widget)
+        row.addStretch()
+        self.limit_extent = QCheckBox("Solo en extensión del DEM")
+        self.limit_extent.setToolTip("Conserva los transectos cuya línea o franja toca el ráster. Puede haber celdas sin datos.")
+        row.addWidget(self.limit_extent)
+        self.generate_button = self.add_button(row, "Generar transectos", self.generate)
+        self.guide_button = self.add_button(row, "Volver a la traza", self.restore_guide)
+        self.guide_button.hide()
+        layout.addLayout(row)
+
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
+        self.figure = Figure(layout="constrained")
+        self.graph = FigureCanvasQTAgg(self.figure)
+        self.graph.setMinimumHeight(180)
+        self.ax = self.figure.subplots()
+        layout.addWidget(self.graph, 1)
+        self.cursor_info = QLabel(" ")
+        layout.addWidget(self.cursor_info)
+        self.graph.mpl_connect("motion_notify_event", self.hover)
+        self.graph.mpl_connect("axes_leave_event", self.clear_hover)
+        self.canvas.xyCoordinates.connect(self.map_hover)
+
+        self.dem.layerChanged.connect(self.dem_changed)
+        self.lines.layerChanged.connect(self.line_layer_changed)
+        self.unit.currentIndexChanged.connect(self.update_profile)
+        self.band.valueChanged.connect(self.band_changed)
+        for box in (self.width, self.step):
+            box.editingFinished.connect(self.update_profile)
+        self.orientation.currentIndexChanged.connect(lambda index: self.azimuth.setEnabled(index == 1))
+        self.measure_button.clicked.connect(self.open_measurement)
+        self.visibilityChanged.connect(self.visibility_changed)
+        self.dem_changed(None)
+        self.line_layer_changed(None)
+
+    @staticmethod
+    def add_button(row, label, callback):
+        button = QPushButton(label)
+        button.clicked.connect(callback)
+        row.addWidget(button)
+        return button
+
+    def dem_changed(self, layer):
+        if self.canvas.mapTool() is self.draw_tool:
+            self.restore_map_tool()
+        with QSignalBlocker(self.band):
+            self.band.setMaximum(max(1, layer.bandCount()) if layer else 1)
+        self.draw_button.setEnabled(layer is not None)
+        self.line_layer_changed(self.lines.currentLayer())
+        self.band_changed()
+
+    def band_changed(self):
+        unit = elevation_unit_for_band(self.dem.currentLayer(), self.band.value())
+        with QSignalBlocker(self.unit):
+            self.unit.setCurrentIndex(self.unit.findData(unit) if unit else 0)
+        self.update_profile()
+
+    def line_layer_changed(self, layer):
+        if layer is not self.watched_layer:
+            self.watch_layer(layer)
+        self.pick_tool.setLayer(layer)
+        enabled = layer is not None and self.dem.currentLayer() is not None
+        self.pick_button.setEnabled(enabled)
+        self.selected_button.setEnabled(enabled)
+        if not enabled and self.canvas.mapTool() is self.pick_tool:
+            self.restore_map_tool()
+        layer_id = layer.id() if layer else None
+        if self.source is not None and self.source.layer_id not in (None, layer_id):
+            self.source = None
+            self.update_profile()
+
+    def watch_layer(self, layer):
+        for target, connect in ((self.watched_layer, False), (layer, True)):
+            if target is None:
+                continue
+            for signal, slot in (
+                (target.geometryChanged, self.feature_changed),
+                (target.featureDeleted, self.feature_removed),
+                (target.afterRollBack, self.refresh_source),
+                (target.editingStopped, self.refresh_source),
+                (target.crsChanged, self.refresh_source),
+                (target.willBeDeleted, self.layer_removed),
+            ):
+                if connect:
+                    signal.connect(slot)
+                else:
+                    signal.disconnect(slot)
+        self.watched_layer = layer
+
+    def layer_removed(self):
+        self.watch_layer(None)
+        if self.source is not None and self.source.layer_id is not None:
+            self.source = None
+            self.update_profile()
+
+    def feature_changed(self, fid, geometry):
+        if self.source is not None and self.source.feature_id == fid:
+            src = self.source
+            self.source = ProfileSource(QgsGeometry(geometry), src.crs, src.title, src.layer_id, fid)
+            self.update_profile()
+
+    def feature_removed(self, fid):
+        if self.source is not None and self.source.feature_id == fid:
+            self.source = None
+            self.update_profile()
+
+    def refresh_source(self):
+        if self.source is not None and self.source.feature_id is not None:
+            feature = self.watched_layer.getFeature(self.source.feature_id)
+            if feature.isValid():
+                self.use_feature(feature)
+            else:
+                self.feature_removed(self.source.feature_id)
+
+    def activate_tool(self, tool):
+        if self.canvas.mapTool() is self.plugin.map_tool:
+            self.plugin.cancel_capture()
+        active = self.canvas.mapTool()
+        if active not in (self.draw_tool, self.pick_tool):
+            self.previous_tool = active
+        self.canvas.setMapTool(tool)
+
+    def restore_map_tool(self):
+        active = self.canvas.mapTool()
+        if active in (self.draw_tool, self.pick_tool):
+            if self.previous_tool is None:
+                self.canvas.unsetMapTool(active)
+            else:
+                self.canvas.setMapTool(self.previous_tool)
+        self.previous_tool = None
+
+    def start_picking(self):
+        self.activate_tool(self.pick_tool)
+        self.status.setText("Haz clic en una línea de la capa elegida para ver su perfil.")
+
+    def start_drawing(self):
+        self.clear_hover()
+        self.clear_draft()
+        self.activate_tool(self.draw_tool)
+        self.status.setText("Añade vértices con clic izquierdo. Termina con clic derecho.")
+
+    def clear_draft(self):
+        self.draw_points.clear()
+        self.draft_band.reset(QgsWkbTypes.LineGeometry)
+
+    def map_crs_changed(self):
+        if self.canvas.mapTool() is self.draw_tool:
+            self.restore_map_tool()
+            self.status.setText("Cambió el CRS del mapa. Pulsa Dibujar para iniciar una línea nueva.")
+        self.clear_hover()
+        self.draw_line()
+
+    def draw_clicked(self, point, button):
+        if button == Qt.LeftButton:
+            self.draw_points.append(QgsPointXY(point))
+            self.draft_band.addPoint(point)
+        if button == Qt.RightButton:
+            points = tuple(self.draw_points)
+            crs = self.canvas.mapSettings().destinationCrs()
+            self.restore_map_tool()
+            if len(points) < 2:
+                self.status.setText("Dibujo cancelado. Usa al menos dos vértices.")
+                return
+            self.source = ProfileSource(QgsGeometry.fromPolylineXY(points), crs, "Línea dibujada")
+            self.update_profile()
+
+    def use_selection(self):
+        layer = self.lines.currentLayer()
+        selected = layer.selectedFeatureIds()
+        if len(selected) != 1:
+            self.status.setText("Selecciona una sola línea de esta capa o elígela en el mapa.")
+            return
+        self.use_feature(layer.getFeature(selected[0]))
+
+    def use_feature(self, feature):
+        layer = self.lines.currentLayer()
+        if layer is None or not feature.isValid():
+            return
+        if self.canvas.mapTool() is self.draw_tool:
+            self.restore_map_tool()
+        title = f"{layer.name()} · {feature.id()}"
+        if "estacion_m" in feature.fields().names():
+            station = feature["estacion_m"]
+            if isinstance(station, (int, float)):
+                title += f" · estación {station:g} m"
+        self.source = ProfileSource(feature.geometry(), layer.crs(), title, layer.id(), feature.id())
+        self.update_profile()
+
+    def update_profile(self):
+        self.path = self.swath = None
+        dem = self.dem.currentLayer()
+        message = "Elige un DEM y dibuja o selecciona una línea."
+        if dem is not None and self.source is not None:
+            source = self.source
+            try:
+                dataset, scale, crs = raster_info(dem)
+                self.path = ProfilePath(source.geometry, source.crs, crs, scale)
+                if self.unit.currentIndex() == 0:
+                    raise ValueError("Confirma la unidad de elevación del DEM.")
+                self.swath = self.path.sample(
+                    dataset, self.band.value(), self.unit.currentData(),
+                    self.width.value(), self.step.value(),
+                )
+            except (ValueError, RuntimeError, QgsCsException) as exc:
+                message = f"{source.title} · {exc}"
+            else:
+                gaps = np.count_nonzero(
+                    self.swath.valid_sample_counts < self.swath.requested_samples_per_position
+                )
+                message = f"{source.title} · {self.path.length:,.1f} m · DEM {dem.name()}"
+                if gaps:
+                    message += f" · {gaps} posiciones con cobertura incompleta"
+        self.status.setText(message)
+        browsing_series = (
+            self.guide is not None and self.source is not None
+            and self.source.layer_id == self.series_layer_id
+        )
+        self.generate_button.setEnabled(self.path is not None and not browsing_series)
+        self.measure_button.setEnabled(self.swath is not None and self.path.is_straight)
+        self.draw_profile()
+        self.draw_line()
+
+    def draw_line(self):
+        self.line_band.reset(QgsWkbTypes.LineGeometry)
+        if self.isVisible() and self.path is not None:
+            self.line_band.setToGeometry(self.path.geometry, self.path.crs)
+
+    def draw_profile(self):
+        self.ax.clear()
+        self.ax.set(xlabel="Distancia desde el inicio (m)", ylabel="Elevación (m)")
+        self.ax.grid(alpha=0.18)
+        if self.swath is not None:
+            s = self.swath
+            self.ax.set_xlim(0, self.path.length)
+            self.ax.plot(s.distance, s.mean, color="#047b75", label="Media")
+            if s.width:
+                self.ax.fill_between(s.distance, s.min, s.max, color="#047b75", alpha=0.2, label="Mín.–máx.")
+                self.ax.legend(loc="best", frameon=False)
+        self.cursor_line = self.ax.axvline(0, color="#ec730c", visible=False)
+        self.cursor_point, = self.ax.plot([], [], "o", color="#ec730c", visible=False)
+        self.clear_hover()
+        self.graph.draw_idle()
+
+    def hover(self, event):
+        if self.swath is None or event.inaxes is not self.ax or event.xdata is None:
+            self.clear_hover()
+            return
+        self.show_station(event.xdata)
+
+    def map_hover(self, point):
+        if not self.isVisible() or self.swath is None or self.canvas.mapTool() is self.draw_tool:
+            return
+        # Pick in the DEM CRS so chainage follows the sampled line. Apply
+        # the screen tolerance in the map CRS, which may have different units.
+        transform = QgsCoordinateTransform(
+            self.canvas.mapSettings().destinationCrs(), self.path.crs, QgsProject.instance()
+        )
+        try:
+            query = transform.transform(point)
+            squared, nearest, after, _ = self.path.geometry.closestSegmentWithContext(query)
+            if squared < 0 or not 0 < after < len(self.path.points):
+                self.clear_hover()
+                return
+            on_map = transform.transform(nearest, QgsCoordinateTransform.ReverseTransform)
+        except QgsCsException:
+            self.clear_hover()
+            return
+        if point.distance(on_map) > QgsMapTool.searchRadiusMU(self.canvas):
+            self.clear_hover()
+            return
+        start = self.path.points[after - 1]
+        offset = np.hypot(nearest.x() - start[0], nearest.y() - start[1])
+        self.show_station(self.path.stations[after - 1] + offset * self.path.xy_to_m)
+
+    def show_station(self, position_m):
+        distances = self.swath.distance
+        index = min(int(np.searchsorted(distances, position_m)), len(distances) - 1)
+        if index and abs(position_m - distances[index - 1]) < abs(position_m - distances[index]):
+            index -= 1
+        if self.cursor_index == index:
+            return
+        self.cursor_index = index
+        distance = distances[index]
+        position = QgsPointXY(*self.path.coordinates(distance))
+        self.marker.setToGeometry(QgsGeometry.fromPointXY(position), self.path.crs)
+        self.cursor_line.set_xdata([distance, distance])
+        self.cursor_line.set_visible(True)
+        count = self.swath.valid_sample_counts[index]
+        self.cursor_point.set_data([distance], [self.swath.mean[index]])
+        self.cursor_point.set_visible(bool(count))
+        elevation = f"{self.swath.mean[index]:,.2f} m de elevación" if count else "sin elevación válida"
+        self.cursor_info.setText(
+            f"{distance:,.2f} m desde el inicio · {elevation} · "
+            f"{count}/{self.swath.requested_samples_per_position} muestras válidas"
+        )
+        self.graph.draw_idle()
+
+    def clear_hover(self, *_):
+        self.cursor_index = None
+        self.marker.reset(QgsWkbTypes.PointGeometry)
+        if self.cursor_line.get_visible():
+            self.cursor_line.set_visible(False)
+            self.cursor_point.set_visible(False)
+            self.graph.draw_idle()
+        self.cursor_info.setText(" ")
+
+    def generate(self):
+        length = self.length.value()
+        azimuth = self.azimuth.value() if self.orientation.currentIndex() else None
+        try:
+            check_sample_count(length, self.width.value(), self.step.value())
+            stations, starts, ends = self.path.transects(self.spacing.value(), length, azimuth)
+            dataset, scale, _ = raster_info(self.dem.currentLayer())
+            transform = dataset.GetGeoTransform(can_return_null=True)
+            if transform is None:
+                raise ValueError("El DEM necesita una geotransformación.")
+            w, h = dataset.RasterXSize, dataset.RasterYSize
+            corners = [
+                QgsPointXY(transform[0] + x * transform[1] + y * transform[2],
+                           transform[3] + x * transform[4] + y * transform[5])
+                for x, y in ((0, 0), (w, 0), (w, h), (0, h), (0, 0))
+            ]
+            extent = QgsGeometry.fromPolygonXY([corners])
+        except (ValueError, RuntimeError) as exc:
+            self.status.setText(str(exc))
+            return
+
+        fields = QgsFields()
+        fields.append(QgsField("estacion_m", QVariant.Double))
+        fields.append(QgsField("azimut_deg", QVariant.Double))
+        layer = QgsMemoryProviderUtils.createMemoryLayer(
+            "Transectos de " + self.source.title, fields, QgsWkbTypes.LineString, self.path.crs
+        )
+        features = []
+        first_overlap = None
+        for station, start, end in zip(stations, starts, ends):
+            feature = QgsFeature(fields)
+            feature.setGeometry(ProfilePath.line_geometry((start, end)))
+            footprint = feature.geometry()
+            if self.width.value():
+                transect = Transect(start, end, self.width.value(), self.step.value())
+                ring = [QgsPointXY(*point) for point in transect.footprint(scale)]
+                footprint = QgsGeometry.fromPolygonXY([ring + ring[:1]])
+            if extent.intersects(footprint):
+                if first_overlap is None:
+                    first_overlap = len(features)
+            elif self.limit_extent.isChecked():
+                continue
+            bearing = np.degrees(np.arctan2(*(end - start))) % 360
+            feature.setAttributes([float(station), float(bearing)])
+            features.append(feature)
+        if not features:
+            self.status.setText("Ningún transecto intersecta la extensión del DEM. La traza sigue activa.")
+            return
+        ok, added = layer.dataProvider().addFeatures(features)
+        if not ok or len(added) != len(features):
+            self.status.setText("No se pudieron crear todos los transectos.")
+            return
+        layer.updateExtents()
+        self.guide = self.source
+        guide_layer = self.lines.currentLayer()
+        self.guide_layer_id = guide_layer.id() if guide_layer else None
+        self.series_layer_id = layer.id()
+        self.guide_button.show()
+        QgsProject.instance().addMapLayer(layer)
+        self.lines.setLayer(layer)
+        self.activate_tool(self.pick_tool)
+        self.use_feature(added[first_overlap or 0])
+        self.status.setText(f"{self.status.text()} · {len(added)} de {len(stations)} transectos en la capa temporal")
+
+    def restore_guide(self):
+        guide = self.guide
+        layer = QgsProject.instance().mapLayer(self.guide_layer_id) if self.guide_layer_id else None
+        self.guide = self.series_layer_id = self.guide_layer_id = None
+        self.guide_button.hide()
+        if guide.layer_id:
+            feature = layer.getFeature(guide.feature_id) if layer is not None else None
+            if feature is None or not feature.isValid():
+                self.status.setText("La traza original ya no está en el proyecto. Elige o dibuja otra.")
+                self.generate_button.setEnabled(self.path is not None)
+                return
+            self.lines.setLayer(layer)
+            self.use_feature(feature)
+        else:
+            self.restore_map_tool()
+            self.lines.setLayer(layer)
+            self.source = guide
+            self.update_profile()
+
+    def open_measurement(self):
+        self.restore_map_tool()
+        self.plugin.cancel_capture()
+        self.plugin.show_panel()
+        panel = self.plugin.panel
+        panel.dem.setLayer(self.dem.currentLayer())
+        panel.band.setValue(self.band.value())
+        panel.elevation_unit.setCurrentText(self.unit.currentData())
+        panel.width.setValue(self.width.value())
+        panel.step.setValue(self.step.value())
+        panel.load_profile(
+            tuple(self.path.points[0]), tuple(self.path.points[-1]),
+            {"placement": "profile explorer", "source": self.source.title},
+        )
+
+    def visibility_changed(self, visible):
+        if not visible:
+            self.restore_map_tool()
+            self.clear_hover()
+        self.draw_line()
+
+    def dispose(self):
+        self.restore_map_tool()
+        self.watch_layer(None)
+        self.canvas.destinationCrsChanged.disconnect(self.map_crs_changed)
+        self.canvas.xyCoordinates.disconnect(self.map_hover)
+        self.visibilityChanged.disconnect(self.visibility_changed)
+        for item in (self.line_band, self.draft_band, self.marker):
+            self.canvas.scene().removeItem(item)

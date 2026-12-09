@@ -4,24 +4,40 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/)
 
-**scarpkit** is a Python library and QGIS plugin for measuring fault scarp geometry from topographic profiles and high-resolution digital elevation models (LiDAR and UAV photogrammetry).
+**scarpkit** is a QGIS plugin and Python library for fault-scarp morphometry from topographic profiles and digital elevation models (DEMs). It estimates **vertical separation** as the elevation difference between two fitted surfaces at a specified projection center and records the geometry, samples and fit parameters for reproducibility.
 
-The current pre-release is **`0.2.0rc3.dev7`**. Choose the workflow you need. [Release files](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.0rc3.dev7)
-
-- **QGIS.** Draw or place a transect, fit two surfaces, compare interpretations, and save or reopen your session. Install the plugin from ZIP in QGIS. The integration test uses QGIS 3.34.15 on Windows. [Download the plugin](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev7/scarpkit-qgis-0.2.0rc3.dev7.zip) · [QGIS guide in Spanish](qgis_plugin/README.md)
-- **Python and command line.** Start with the included Teton profile using [the runnable example](#run-the-included-teton-example), or use [your own DEM](#measure-from-a-dem-with-python).
-- **Nura operator pilot.** The package contains ten coded transects, the QGIS plugin and instructions for independent measurements. [Download the pilot ZIP](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev7/nura_piloto.zip) · [Participant guide in Spanish](examples/validation_operators/GU%C3%8DA.md)
+[Install in QGIS](#install-in-qgis) · [Reproduce the Teton example](#run-the-included-teton-example) · [Field comparisons](#field-comparisons-and-limits) · [Citation](#citation)
 
 ![Synthetic scarp profile showing swath elevation bands, two fitted surfaces and the vertical separation at the projection center](docs/scarp_demo.png)
 
 *Synthetic example. The arrow shows the vertical difference between the two fitted surfaces at the projection center. The shaded bands describe elevation variation across the swath.* [Example script](examples/demo_scarp.py)
+
+## Install in QGIS
+
+**Current pre-release: `0.2.0rc3.dev10`.** Use QGIS 3.x (3.34 or later) with GDAL, NumPy, SciPy and Matplotlib available in the QGIS Python environment. [Download the plugin ZIP](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev10/scarpkit-qgis-0.2.0rc3.dev10.zip) · [Release notes](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.0rc3.dev10)
+
+1. In QGIS, open **Plugins → Manage and Install Plugins → Install from ZIP** and select the downloaded ZIP.
+2. Load a local DEM in a projected CRS. Open **Plugins → scarpkit → Explorar perfiles**, select the DEM band and confirm its elevation unit. Draw a line or choose one from a line layer.
+3. Inspect the profile with the map-linked cursor. Set a nonzero width for a swath, or generate a series of transects at fixed spacing and length, oriented perpendicular to the local trace or at a fixed grid azimuth.
+4. Select a straight transect and click **Medir escarpe**. Choose both fitting windows and review the projection center. Export the JSON, CSV, PDF and GeoPackage, or save the session for further interpretation. [Detailed QGIS guide in Spanish](qgis_plugin/README.md)
+
+The distributed ZIP was installed in a clean profile on **QGIS 3.34.15-Prizren for Windows**. The test generated five transects, measured one on a synthetic DEM with 3.00 m of relief, and reproduced the reported separation from the exported JSON.
+
+<details>
+<summary>Profile explorer on the Teton DEM</summary>
+
+![QGIS with transects across the Teton DEM and a synchronized cursor on the swath profile](docs/qgis-profile-explorer.png)
+
+The graph shows the mean elevation and the minimum-to-maximum envelope across the swath at each position. The orange marker identifies the same sample on the map and in the graph. [DEM and reproducibility notes](examples/data/README.md)
+
+</details>
 
 ## Run the included Teton example
 
 Install from the tagged source and measure the included CSV. Run these commands from a terminal with Python and Git.
 
 ```bash
-git clone --branch v0.2.0rc3.dev7 https://github.com/henryconteron/scarpkit.git
+git clone --branch v0.2.0rc3.dev10 https://github.com/henryconteron/scarpkit.git
 cd scarpkit
 python -m pip install .
 python -m scarpkit docs/benchmark_teton.csv --distance-column distance_m --elevation-column scarpkit_mean_m --upper -1050 -700 --lower 500 1800 --unit m --source "PyOSP Teton DEM clip, station 0.5" --output measurement_teton.json
@@ -107,11 +123,16 @@ The optional spatial covariance model uses `elevation_sigma` and `correlation_le
 
 See the [release audit](docs/release-audit.md) for the software checks, data corrections and supported measurement workflow.
 
-On 24 published Wyoming profiles, scarpkit reproduced vertical separation with a mean absolute difference of 0.046 m using OLS and digitized expert geometry. Extraction from DEMs along 13 reconstructed lines gave 1.053 m. [Wyoming methods and results](examples/validation_wyoming/README.md)
+| Site and comparison | Profiles | Mean absolute difference |
+| --- | ---: | ---: |
+| Wyoming, OLS on published profiles with digitized expert geometry | 24 | 0.046 m |
+| Wyoming, DEM extraction along reconstructed transects | 13 | 1.053 m |
+| Lost River, DEM extraction along original transects with published center | 13 | 0.279 m |
+| Lost River, same DEM profiles and windows with automatic center | 13 | 0.895 m |
 
-At Lost River, 13 of 30 preselected transects supported the full DEM comparison. The mean absolute difference was 0.279 m with the published center and 0.895 m with an automatic center and the same windows. Agreement varied by sector. A 0.0029 m difference on 22 archived curves measures reconstruction of published fits using those curves and recovered windows. [Lost River methods and results](examples/validation_lost_river_catalogue/README.md)
+Thirteen of 30 preselected Lost River transects supported the full DEM comparison. Agreement varied by sector. Reconstructing the fits on 22 archived curves with recovered windows yielded a mean absolute difference of 0.0029 m. That calculation used the published curves and fit geometry. [Wyoming methods and results](examples/validation_wyoming/README.md) · [Lost River methods and results](examples/validation_lost_river_catalogue/README.md)
 
-The Nura benchmarks use two spatially separated cohorts and compare the original photogrammetric DSM with local field controls. The independent operator pilot in Nura is awaiting participant submissions. The Asal benchmark reconstructs scan lines from a published map and checks the original DEM against archived scarp elevations withheld from the reconstruction. [Nura benchmarks and pilot](examples/validation_operators/README.md) · [Asal](examples/validation_asal/README.md)
+The Nura benchmarks compare the original photogrammetric DSM with local field controls in two spatially separated cohorts. The separate operator pilot uses ten coded transects and a versioned participant package. The Asal benchmark reconstructs scan lines from a published map and checks the original DEM against archived scarp elevations withheld from the reconstruction. [Nura methods](examples/validation_operators/README.md) · [Nura participant package](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev7/nura_piloto.zip) · [Asal methods](examples/validation_asal/README.md)
 
 The fit SE assumes independent residuals and fixed choices of samples, windows and center. Interpolated neighbors can share DEM cells. The report gives the range of separations obtained by moving the center anywhere between the windows with both lines fixed. The fitting-window check moves each window independently by one sample step by default. Set `window_shift` in Python, `--window-shift` on the command line or **Window shift (m)** in QGIS to use a distance appropriate to the study. These ranges describe geometric sensitivity. For a new site, record acquisition accuracy, units, datum and independent checks appropriate to the size of the offset. Field comparisons above evaluate vertical separation. Validation of tangent height and peak slope in the field remains open.
 
@@ -119,4 +140,4 @@ Python DEM extraction uses horizontal CRS units for distance, width and output e
 
 ## Citation
 
-Cite Henry Patricio Conteron Moreta, *scarpkit*, with the version or commit used in your study and a citation for the input data. For measurements made with `0.2.0rc3.dev7`, cite its release page. The Zenodo DOI identifies **v0.1.0**. [Current pre-release](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.0rc3.dev7) · [v0.1.0 on Zenodo](https://doi.org/10.5281/zenodo.24762173)
+Cite Henry Patricio Conteron Moreta, *scarpkit*, with the version or commit used in your study and the citation for each input dataset. [Current pre-release](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.0rc3.dev10) · [All versions on Zenodo](https://doi.org/10.5281/zenodo.24762172) · [v0.1.0 archive](https://doi.org/10.5281/zenodo.24762173)

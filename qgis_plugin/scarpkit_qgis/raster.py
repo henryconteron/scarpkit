@@ -8,7 +8,7 @@ import numpy as np
 from osgeo import gdal
 from qgis.core import QgsCoordinateReferenceSystem
 
-from .engine import _axis, _sample_swath
+from .engine import _axis, _interpolate_grid, _reduce_swath
 
 ELEVATION_UNITS = {
     "metres": 1.0,
@@ -69,6 +69,22 @@ def raster_info(layer):
     return dataset, xy_to_m, crs
 
 
+def elevation_unit_for_band(layer, band):
+    if layer is None:
+        return None
+    try:
+        dataset, _, _ = raster_info(layer)
+        unit = dataset.GetRasterBand(band).GetUnitType().strip().lower()
+    except (ValueError, RuntimeError):
+        return None
+    if unit in ("m", "meter", "meters", "metre", "metres"):
+        return "metres"
+    if unit in ("us survey foot", "us survey feet", "us-ft", "ftus"):
+        return "US survey feet"
+    # A plain ft tag does not distinguish between the two foot definitions.
+    return None
+
+
 def sample_raster(layer, transect, elevation_unit, band_number=1):
     dataset, xy_to_m, crs = raster_info(layer)
     start, end = np.asarray(transect.start), np.asarray(transect.end)
@@ -83,62 +99,26 @@ def sample_raster(layer, transect, elevation_unit, band_number=1):
         raise ValueError(
             "Use two distinct endpoints, a nonnegative width and a positive step."
         )
-    if not 1 <= band_number <= dataset.RasterCount:
-        raise ValueError("Select an existing elevation band.")
-    if (np.ceil(length / step) + 1) * (np.ceil(width / step) + 1) > 1_000_000:
-        raise ValueError(
-            "This swath exceeds one million requested samples. Increase the step or reduce its size."
-        )
-    direction = transect.direction
-    across = direction[::-1] * np.array([-1.0, 1.0])
-    # The Euclidean distance between two large projected coordinates can differ
-    # from the requested transect length through cancellation in the subtraction.
-    coordinate_roundoff_m = 4 * np.spacing(np.max(np.abs([start, end]))) * xy_to_m
-    distance = _axis(length, step, span_roundoff=coordinate_roundoff_m)
-    offsets = _axis(width, step)
-    center = start + (end - start) / 2
-    east, north = (
-        center[:, None, None]
-        + direction[:, None, None] * distance[None, None, :] / xy_to_m
-        + across[:, None, None] * offsets[None, :, None] / xy_to_m
-    )
-
-    transform = dataset.GetGeoTransform(can_return_null=True)
-    inverse = gdal.InvGeoTransform(transform) if transform else None
-    if inverse is None:
-        raise ValueError("The DEM needs an invertible affine geotransform.")
-    col = inverse[0] + inverse[1] * east + inverse[2] * north
-    row = inverse[3] + inverse[4] * east + inverse[5] * north
-    # Include the neighboring pixel centers needed by bilinear interpolation.
-    x0 = max(0, int(np.floor(col.min() - 0.5)))
-    y0 = max(0, int(np.floor(row.min() - 0.5)))
-    x1 = min(dataset.RasterXSize, int(np.floor(col.max() - 0.5)) + 2)
-    y1 = min(dataset.RasterYSize, int(np.floor(row.max() - 0.5)) + 2)
-    if x1 <= x0 or y1 <= y0:
-        raise ValueError("The transect falls outside the DEM.")
-    if (x1 - x0) * (y1 - y0) > 6_000_000:
-        raise ValueError(
-            "The raster window is too large. Use a shorter transect or a coarser DEM."
-        )
+    distance, east, north = straight_grid(transect, xy_to_m)
+    row, col, transform = _pixel_coordinates(dataset, band_number, east, north)
+    window = _support_window(dataset, row, col)
     band = dataset.GetRasterBand(band_number)
-    raster_window = (x0, y0, x1 - x0, y1 - y0)
-    raw = band.ReadAsArray(*raster_window)
-    if raw is None or np.iscomplexobj(raw):
-        raise ValueError("Could not read a real-valued elevation band in the transect.")
-    data = raw.astype(float)
-    if not band.GetMaskFlags() & gdal.GMF_ALL_VALID:
-        mask = band.GetMaskBand().ReadAsArray(*raster_window)
-        if mask is None:
-            raise ValueError("Could not read the DEM validity mask.")
-        data[mask == 0] = np.nan
-    data[~np.isfinite(data)] = np.nan
-    digest = hashlib.sha256(data.astype("<f8", copy=False).tobytes()).hexdigest()
-    scale, offset = band.GetScale(), band.GetOffset()
-    scale = 1.0 if scale is None else scale
-    offset = 0.0 if offset is None else offset
-    data = (data * scale + offset) * ELEVATION_UNITS[elevation_unit]
+    scale, offset = _band_scale_offset(band)
+    if window[2] * window[3] <= 6_000_000:
+        data = _read_masked_band(band, window)
+        evidence = {
+            "raster_window_col_row_width_height": list(window),
+            "masked_raw_window_sha256": _window_digest(data),
+        }
+        data = (data * scale + offset) * ELEVATION_UNITS[elevation_unit]
+        sampled = _interpolate_grid(data, row - window[1], col - window[0])
+    else:
+        windows = []
+        sampled = _sample_tiles(dataset, band, row, col, elevation_unit, windows)
+        evidence = {"masked_raw_windows": windows}
+    direction = transect.direction
     azimuth = float(np.degrees(np.arctan2(*direction)) % 360)
-    swath = _sample_swath(data, row - y0, col - x0, distance, width, azimuth)
+    swath = _reduce_swath(sampled, distance, width, azimuth)
     swath.unit = "m"
     metadata = {
         "dem_file": Path(layer.source()).name,
@@ -153,18 +133,130 @@ def sample_raster(layer, transect, elevation_unit, band_number=1):
         "elevation_band": band_number,
         "vertical_input_unit": elevation_unit,
         "horizontal_unit_to_m": xy_to_m,
-        "gdal_geotransform": list(transform),
-        "raster_window_col_row_width_height": list(raster_window),
-        "masked_raw_window_sha256": digest,
-        "gdal_version": gdal.VersionInfo("RELEASE_NAME"),
-        "pixel_size": [
-            float(np.hypot(transform[1], transform[4])),
-            float(np.hypot(transform[2], transform[5])),
-        ],
-        "band_scale": scale,
-        "band_offset": offset,
         "aggregation": "mean",
         "interpolation": "bilinear at cell centers, valid support required",
+        "gdal_geotransform": list(transform),
+        "gdal_version": gdal.VersionInfo("RELEASE_NAME"),
+        "pixel_size": [float(np.hypot(transform[1], transform[4])),
+                       float(np.hypot(transform[2], transform[5]))],
+        "band_scale": scale,
+        "band_offset": offset,
+        **evidence,
     }
     metadata["pixel_size_m"] = [size * xy_to_m for size in metadata["pixel_size"]]
     return swath, metadata, crs
+
+
+def straight_grid(transect, xy_to_m):
+    start, end = np.asarray(transect.start), np.asarray(transect.end)
+    length = np.linalg.norm(end - start) * xy_to_m
+    width, step = transect.width_m, transect.step_m
+    check_sample_count(length, width, step)
+    direction = transect.direction
+    across = direction[::-1] * np.array([-1.0, 1.0])
+    # The Euclidean distance between two large projected coordinates can differ
+    # from the requested transect length through cancellation in the subtraction.
+    coordinate_roundoff_m = 4 * np.spacing(np.max(np.abs([start, end]))) * xy_to_m
+    distance = _axis(length, step, span_roundoff=coordinate_roundoff_m)
+    offsets = _axis(width, step)
+    center = start + (end - start) / 2
+    east, north = (
+        center[:, None, None]
+        + direction[:, None, None] * distance[None, None, :] / xy_to_m
+        + across[:, None, None] * offsets[None, :, None] / xy_to_m
+    )
+    return distance, east, north
+
+
+def check_sample_count(length, width, step):
+    if (np.ceil(length / step) + 1) * (np.ceil(width / step) + 1) > 1_000_000:
+        raise ValueError(
+            "This swath exceeds one million requested samples. Increase the step or reduce its size."
+        )
+
+
+def _pixel_coordinates(dataset, band_number, east, north):
+    if not 1 <= band_number <= dataset.RasterCount:
+        raise ValueError("Select an existing elevation band.")
+    transform = dataset.GetGeoTransform(can_return_null=True)
+    inverse = gdal.InvGeoTransform(transform) if transform else None
+    if inverse is None:
+        raise ValueError("The DEM needs an invertible affine geotransform.")
+    # Subtract the raster origin before applying the inverse linear part.
+    # Large map coordinates can otherwise put a boundary centre just outside.
+    dx, dy = east - transform[0], north - transform[3]
+    col = inverse[1] * dx + inverse[2] * dy
+    row = inverse[4] * dx + inverse[5] * dy
+    return row, col, transform
+
+
+def _support_window(dataset, row, col):
+    # Include the neighboring pixel centers needed by bilinear interpolation.
+    x0 = max(0, int(np.floor(col.min() - 0.5)))
+    y0 = max(0, int(np.floor(row.min() - 0.5)))
+    x1 = min(dataset.RasterXSize, int(np.floor(col.max() - 0.5)) + 2)
+    y1 = min(dataset.RasterYSize, int(np.floor(row.max() - 0.5)) + 2)
+    if x1 <= x0 or y1 <= y0:
+        raise ValueError("The transect falls outside the DEM.")
+    return x0, y0, x1 - x0, y1 - y0
+
+
+def _window_digest(data):
+    return hashlib.sha256(data.astype("<f8", copy=False).tobytes()).hexdigest()
+
+
+def _read_masked_band(band, raster_window):
+    raw = band.ReadAsArray(*raster_window)
+    if raw is None or np.iscomplexobj(raw):
+        raise ValueError("Could not read a real-valued elevation band in the transect.")
+    data = raw.astype(float)
+    if not band.GetMaskFlags() & gdal.GMF_ALL_VALID:
+        mask = band.GetMaskBand().ReadAsArray(*raster_window)
+        if mask is None:
+            raise ValueError("Could not read the DEM validity mask.")
+        data[mask == 0] = np.nan
+    data[~np.isfinite(data)] = np.nan
+    return data
+
+
+def _band_scale_offset(band):
+    scale, offset = band.GetScale(), band.GetOffset()
+    return (1.0 if scale is None else scale), (0.0 if offset is None else offset)
+
+
+def sample_profile_grid(dataset, band_number, east, north, elevation_unit):
+    """Read bounded windows around samples, even for long diagonal profiles."""
+    rows, cols, _ = _pixel_coordinates(dataset, band_number, east, north)
+    return _sample_tiles(dataset, dataset.GetRasterBand(band_number), rows, cols, elevation_unit)
+
+
+def _sample_tiles(dataset, band, rows, cols, elevation_unit, windows=None):
+    shape = rows.shape
+    rows, cols = rows.ravel(), cols.ravel()
+    sampled = np.full(rows.size, np.nan)
+    valid = np.flatnonzero(
+        (rows >= 0.5) & (rows <= dataset.RasterYSize - 0.5)
+        & (cols >= 0.5) & (cols <= dataset.RasterXSize - 0.5)
+    )
+    if not valid.size:
+        raise ValueError("El perfil queda fuera de los centros de celda del DEM.")
+    tile_size = 512
+    tile_columns = (dataset.RasterXSize + tile_size - 1) // tile_size
+    x = (cols[valid] - 0.5).astype(np.int64)
+    y = (rows[valid] - 0.5).astype(np.int64)
+    tile = (y // tile_size) * tile_columns + x // tile_size
+    order = np.argsort(tile)
+    scale, offset = _band_scale_offset(band)
+    for group in np.split(order, np.flatnonzero(np.diff(tile[order])) + 1):
+        # Overlap by one cell for interpolation across a tile boundary.
+        x0, y0 = int(x[group].min()), int(y[group].min())
+        x1 = min(int(x[group].max()) + 2, dataset.RasterXSize)
+        y1 = min(int(y[group].max()) + 2, dataset.RasterYSize)
+        window = (x0, y0, x1 - x0, y1 - y0)
+        data = _read_masked_band(band, window)
+        if windows is not None:
+            windows.append({"col_row_width_height": list(window), "sha256": _window_digest(data)})
+        data = (data * scale + offset) * ELEVATION_UNITS[elevation_unit]
+        indices = valid[group]
+        sampled[indices] = _interpolate_grid(data, rows[indices] - y0, cols[indices] - x0)
+    return sampled.reshape(shape)

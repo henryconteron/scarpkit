@@ -13,6 +13,7 @@ from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import QAction
 
+from .explorer import ProfileExplorer
 from .panel import ScarpPanel
 from .raster import Transect, raster_info
 
@@ -24,14 +25,19 @@ class ScarpPlugin:
         self.previous_tool = None
         self.points = []
         self.panel = None
+        self.explorer = None
 
     def initGui(self):
         self.action = QAction("scarpkit", self.iface.mainWindow())
         self.action.triggered.connect(self.show_panel)
         self.iface.addPluginToMenu("scarpkit", self.action)
+        self.explore_action = QAction("Explorar perfiles", self.iface.mainWindow())
+        self.explore_action.triggered.connect(self.show_explorer)
+        self.iface.addPluginToMenu("scarpkit", self.explore_action)
         self.map_tool = QgsMapToolEmitPoint(self.canvas)
         self.map_tool.canvasClicked.connect(self.map_clicked)
         self.map_tool.deactivated.connect(self.clear_capture)
+        self.canvas.destinationCrsChanged.connect(self.map_crs_changed)
         self.line_band = QgsRubberBand(self.canvas, QgsWkbTypes.LineGeometry)
         self.line_band.setColor(QColor("#2d7d83"))
         self.line_band.setWidth(3)
@@ -40,11 +46,17 @@ class ScarpPlugin:
         self.swath_band.setStrokeColor(QColor("#2d7d83"))
 
     def unload(self):
+        self.canvas.destinationCrsChanged.disconnect(self.map_crs_changed)
+        if self.explorer is not None:
+            self.iface.removeDockWidget(self.explorer)
+            self.explorer.dispose()
+            self.explorer.deleteLater()
         if self.panel is not None:
             self.cancel_capture()
             self.iface.removeDockWidget(self.panel)
             self.panel.deleteLater()
         self.iface.removePluginMenu("scarpkit", self.action)
+        self.iface.removePluginMenu("scarpkit", self.explore_action)
         for band in (self.line_band, self.swath_band):
             self.canvas.scene().removeItem(band)
 
@@ -54,6 +66,13 @@ class ScarpPlugin:
             self.iface.addDockWidget(Qt.RightDockWidgetArea, self.panel)
         self.panel.show()
         self.panel.raise_()
+
+    def show_explorer(self):
+        if self.explorer is None:
+            self.explorer = ProfileExplorer(self)
+            self.iface.addDockWidget(Qt.BottomDockWidgetArea, self.explorer)
+        self.explorer.show()
+        self.explorer.raise_()
 
     def clear_map(self):
         self.line_band.reset(QgsWkbTypes.LineGeometry)
@@ -70,6 +89,8 @@ class ScarpPlugin:
             )
 
     def start_capture(self):
+        if self.explorer is not None:
+            self.explorer.restore_map_tool()
         if self.canvas.mapTool() is not self.map_tool:
             self.previous_tool = self.canvas.mapTool()
         self.clear_capture()
@@ -80,6 +101,17 @@ class ScarpPlugin:
 
     def clear_capture(self):
         self.points.clear()
+
+    def map_crs_changed(self):
+        if self.canvas.mapTool() is self.map_tool:
+            self.cancel_capture()
+            self.panel.set_status("Map CRS changed. Draw the transect again.")
+        if self.panel is not None and self.panel.swath is not None:
+            sampling = self.panel.metadata
+            transect = Transect(
+                sampling["start"], sampling["end"], sampling["width_m"], sampling["requested_step_m"]
+            )
+            self.draw_transect(transect, self.panel.crs, sampling["horizontal_unit_to_m"])
 
     def cancel_capture(self):
         if self.canvas.mapTool() is self.map_tool:
