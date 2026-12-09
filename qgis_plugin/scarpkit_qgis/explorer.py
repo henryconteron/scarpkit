@@ -39,11 +39,14 @@ from qgis.PyQt.QtWidgets import (
     QLabel,
     QMenu,
     QSpinBox,
+    QTabBar,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from .language import Labels
+from .output_panel import OutputPanel
 from .panel import number
 from .profile_path import ProfilePath
 from .raster import Transect, check_sample_count, elevation_unit_for_band, raster_info
@@ -56,6 +59,27 @@ class ProfileSource:
     title: str
     layer_id: str | None = None
     feature_id: int | None = None
+
+
+class DrawProfileTool(QgsMapToolEmitPoint):
+    def __init__(self, explorer):
+        super().__init__(explorer.canvas)
+        self.explorer = explorer
+
+    def keyPressEvent(self, event):
+        e = self.explorer
+        if event.key() == Qt.Key.Key_Escape:
+            e.restore_map_tool()
+        elif event.key() in (Qt.Key.Key_Enter, Qt.Key.Key_Return):
+            if len(e.draw_points) >= 2:
+                e.finish_drawing()
+        elif event.key() == Qt.Key.Key_Backspace and e.draw_points:
+            e.draw_points.pop()
+            e.draft_band.removeLastPoint()
+            e.finish_button.setEnabled(len(e.draw_points) >= 2)
+        else:
+            return super().keyPressEvent(event)
+        event.accept()
 
 
 class ProfileExplorer(QDockWidget):
@@ -94,16 +118,29 @@ class ProfileExplorer(QDockWidget):
         self.marker.setIconSize(11)
         self.marker.setZValue(self.line_band.zValue() + 1)
 
-        self.draw_tool = QgsMapToolEmitPoint(self.canvas)
+        self.draw_tool = DrawProfileTool(self)
         self.draw_tool.canvasClicked.connect(self.draw_clicked)
         self.draw_tool.deactivated.connect(self.clear_draft)
         self.canvas.destinationCrsChanged.connect(self.map_crs_changed)
         self.pick_tool = QgsMapToolIdentifyFeature(self.canvas)
-        self.pick_tool.featureIdentified[QgsFeature].connect(self.use_feature)
+        self.pick_tool.featureIdentified[QgsFeature].connect(self.picked_feature)
 
         content = QWidget(self)
-        layout = QVBoxLayout(content)
         self.setWidget(content)
+        shell = QVBoxLayout(content)
+        self.tasks = QTabBar()
+        for name in ("Perfil", "Serie de transectos", "Medir escarpe", "Exportar"):
+            index = self.tasks.addTab("")
+            self.labels.bind(self.tasks.setTabText, name, index)
+        shell.addWidget(self.tasks)
+        self.pages = QStackedWidget()
+        shell.addWidget(self.pages)
+        browse = QWidget()
+        layout = QVBoxLayout(browse)
+        self.pages.addWidget(browse)
+        self.pages.addWidget(plugin.panel)
+        self.last_task = 0
+        self.last_station = None
 
         self.dem = QgsMapLayerComboBox()
         self.dem.setFilters(QgsMapLayerProxyModel.Filter.RasterLayer)
@@ -138,6 +175,8 @@ class ProfileExplorer(QDockWidget):
         self.labels.bind(self.measure_button.setToolTip, "Abrir un perfil recto en el panel de medición.")
         row = QHBoxLayout()
         self.draw_button = self.add_button(row, "Dibujar", self.start_drawing)
+        self.finish_button = self.add_button(row, "Terminar dibujo", self.finish_drawing)
+        self.finish_button.hide()
         self.pick_button = self.add_button(row, "Elegir en el mapa", self.start_picking)
         self.selected_button = self.add_button(row, "Usar línea seleccionada", self.use_selection)
         self.labels.bind(self.selected_button.setToolTip, "Usa la línea seleccionada como perfil activo y como guía de la serie.")
@@ -159,7 +198,11 @@ class ProfileExplorer(QDockWidget):
         self.length = number(100, minimum=0.001)
         self.azimuth = number(90, maximum=359.999)
         self.angle_label = QLabel()
+        self.series_controls = QWidget()
+        series_layout = QVBoxLayout(self.series_controls)
+        series_layout.setContentsMargins(0, 0, 0, 0)
         row = QHBoxLayout()
+        series_layout.addLayout(row)
         row.addWidget(self.labels.label("Serie"))
         row.addWidget(self.orientation)
         for label, widget in (
@@ -170,6 +213,11 @@ class ProfileExplorer(QDockWidget):
             row.addWidget(label if isinstance(label, QLabel) else self.labels.label(label))
             row.addWidget(widget)
         row.addStretch()
+        row = QHBoxLayout()
+        series_layout.addLayout(row)
+        self.station_origin = number(0, maximum=1e8)
+        row.addWidget(self.labels.label("Estación inicial (m)"))
+        row.addWidget(self.station_origin)
         self.limit_extent = QCheckBox()
         self.labels.bind(self.limit_extent.setText, "Solo en extensión del DEM")
         self.labels.bind(self.limit_extent.setToolTip, "Conserva los transectos cuya línea o franja toca el ráster. Puede haber celdas sin datos.")
@@ -177,6 +225,11 @@ class ProfileExplorer(QDockWidget):
         self.generate_button = self.add_button(row, "Generar transectos", self.generate)
         self.guide_button = self.add_button(row, "Volver a la traza", self.restore_guide)
         self.guide_button.hide()
+        self.active_transect = QComboBox()
+        self.active_transect.setMinimumContentsLength(15)
+        self.active_transect.setPlaceholderText(self.text("Transecto activo"))
+        self.active_transect.activated.connect(self.choose_transect)
+        row.addWidget(self.active_transect)
         remove = self.labels.button("Quitar…")
         menu = QMenu(remove)
         self.remove_transect_action = menu.addAction("", self.remove_transect)
@@ -186,7 +239,8 @@ class ProfileExplorer(QDockWidget):
         menu.aboutToShow.connect(self.update_removal_menu)
         remove.setMenu(menu)
         row.addWidget(remove)
-        layout.addLayout(row)
+        layout.addWidget(self.series_controls)
+        self.series_controls.hide()
 
         self.status = QLabel()
         self.status.setWordWrap(True)
@@ -214,6 +268,48 @@ class ProfileExplorer(QDockWidget):
         self.visibilityChanged.connect(self.visibility_changed)
         self.dem_changed(None)
         self.line_layer_changed(None)
+        self.output = OutputPanel(self)
+        self.pages.addWidget(self.output)
+        self.tasks.currentChanged.connect(self.change_task)
+        self.tasks.tabBarClicked.connect(self.tab_clicked)
+
+    def tab_clicked(self, task):
+        if task == 2 and self.last_task in (0, 1) and self.measure_button.isEnabled():
+            self.open_measurement()
+
+    def choose_transect(self, index):
+        layer = self.lines.currentLayer()
+        if index >= 0 and self.is_temporary_series(layer):
+            self.use_feature(layer.getFeature(self.active_transect.itemData(index)))
+
+    def refresh_transects(self):
+        layer = self.lines.currentLayer()
+        self.active_transect.clear()
+        self.active_transect.setVisible(self.is_temporary_series(layer))
+        if self.is_temporary_series(layer):
+            for f in sorted(layer.getFeatures(), key=lambda f: f["estacion_m"]):
+                self.active_transect.addItem(f"T{f.id():02d} · {f['estacion_m']:g} m", f.id())
+            self.active_transect.setCurrentIndex(-1)
+
+    def change_task(self, task):
+        previous = self.last_task
+        self.last_task = task
+        self.restore_map_tool()
+        self.plugin.cancel_capture()
+        self.series_controls.setVisible(task == 1)
+        self.pages.setCurrentIndex(0 if task < 2 else task - 1)
+        if task == 3:
+            self.output.enter(previous)
+        elif task == 1 and self.is_temporary_series(self.lines.currentLayer()):
+            self.activate_tool(self.pick_tool)
+        self.plugin.clear_map()
+        if task == 2 and self.plugin.panel.swath is not None:
+            panel = self.plugin.panel
+            a, b, _ = panel.geometry
+            self.plugin.draw_transect(Transect(a,b,panel.swath.width,panel.metadata["requested_step_m"]),
+                                      panel.crs,panel.metadata["horizontal_unit_to_m"])
+        self.clear_hover()
+        self.draw_line()
 
     def add_button(self, row, label, callback):
         button = self.labels.button(label)
@@ -230,6 +326,7 @@ class ProfileExplorer(QDockWidget):
         self.orientation_changed()
         self.render_status()
         self.draw_profile()
+        self.output.retranslate()
 
     def set_status(self, message, **values):
         self.status_message = (message, values)
@@ -271,6 +368,7 @@ class ProfileExplorer(QDockWidget):
         self.update_profile()
 
     def line_layer_changed(self, layer):
+        self.refresh_transects()
         if layer is not self.watched_layer:
             self.watch_layer(layer)
         self.pick_tool.setLayer(layer)
@@ -315,11 +413,13 @@ class ProfileExplorer(QDockWidget):
             self.update_profile()
 
     def feature_removed(self, fid):
+        self.active_transect.removeItem(self.active_transect.findData(fid))
         if self.source is not None and self.source.feature_id == fid:
             self.source = None
             self.update_profile()
 
     def refresh_source(self):
+        self.refresh_transects()
         if self.source is not None and self.source.feature_id is not None:
             feature = self.watched_layer.getFeature(self.source.feature_id)
             if feature.isValid():
@@ -352,9 +452,12 @@ class ProfileExplorer(QDockWidget):
         self.clear_hover()
         self.clear_draft()
         self.activate_tool(self.draw_tool)
+        self.finish_button.show()
+        self.finish_button.setEnabled(False)
         self.set_status("Añade vértices con clic izquierdo. Termina con clic derecho.")
 
     def clear_draft(self):
+        self.finish_button.hide()
         self.draw_points.clear()
         self.draft_band.reset(Qgis.GeometryType.Line)
 
@@ -465,15 +568,19 @@ class ProfileExplorer(QDockWidget):
         if button == Qt.MouseButton.LeftButton:
             self.draw_points.append(QgsPointXY(point))
             self.draft_band.addPoint(point)
+            self.finish_button.setEnabled(len(self.draw_points) >= 2)
         if button == Qt.MouseButton.RightButton:
-            points = tuple(self.draw_points)
-            crs = self.canvas.mapSettings().destinationCrs()
-            self.restore_map_tool()
-            if len(points) < 2:
-                self.set_status("Dibujo cancelado. Usa al menos dos vértices.")
-                return
-            self.source = ProfileSource(QgsGeometry.fromPolylineXY(points), crs, "Línea dibujada")
-            self.update_profile()
+            self.finish_drawing()
+
+    def finish_drawing(self):
+        points = tuple(self.draw_points)
+        crs = self.canvas.mapSettings().destinationCrs()
+        self.restore_map_tool()
+        if len(points) < 2:
+            self.set_status("Dibujo cancelado. Usa al menos dos vértices.")
+            return
+        self.source = ProfileSource(QgsGeometry.fromPolylineXY(points), crs, "Línea dibujada")
+        self.update_profile()
 
     def use_selection(self):
         layer = self.lines.currentLayer()
@@ -482,6 +589,14 @@ class ProfileExplorer(QDockWidget):
             self.set_status("Selecciona una sola línea de esta capa o elígela en el mapa.")
             return
         self.use_feature(layer.getFeature(selected[0]))
+
+    def picked_feature(self, feature):
+        layer = self.lines.currentLayer()
+        if self.last_task == 1 and self.is_temporary_series(layer):
+            selected = set(layer.selectedFeatureIds())
+            selected.symmetric_difference_update([feature.id()])
+            layer.selectByIds(list(selected))
+        self.use_feature(feature)
 
     def use_feature(self, feature):
         layer = self.lines.currentLayer()
@@ -495,10 +610,12 @@ class ProfileExplorer(QDockWidget):
             if isinstance(station, (int, float)):
                 title += f" · estación {station:g} m"
         self.source = ProfileSource(feature.geometry(), layer.crs(), title, layer.id(), feature.id())
+        self.active_transect.setCurrentIndex(self.active_transect.findData(feature.id()))
         self.update_profile()
 
     def update_profile(self):
         self.path = self.swath = None
+        self.last_station = None
         dem = self.dem.currentLayer()
         self.set_status("Elige un DEM y dibuja o selecciona una línea.")
         if dem is not None and self.source is not None:
@@ -530,7 +647,7 @@ class ProfileExplorer(QDockWidget):
 
     def draw_line(self):
         self.line_band.reset(Qgis.GeometryType.Line)
-        if self.isVisible() and self.path is not None:
+        if self.isVisible() and self.last_task < 2 and self.path is not None:
             self.line_band.setToGeometry(self.path.geometry, self.path.crs)
 
     def draw_profile(self):
@@ -556,7 +673,7 @@ class ProfileExplorer(QDockWidget):
         self.show_station(event.xdata)
 
     def map_hover(self, point):
-        if not self.isVisible() or self.swath is None or self.canvas.mapTool() is self.draw_tool:
+        if not self.isVisible() or self.last_task >= 2 or self.swath is None or self.canvas.mapTool() is self.draw_tool:
             return
         # Pick in the DEM CRS so chainage follows the sampled line. Apply
         # the screen tolerance in the map CRS, which may have different units.
@@ -588,6 +705,7 @@ class ProfileExplorer(QDockWidget):
         if self.cursor_index == index:
             return
         self.cursor_index = index
+        self.last_station = float(distances[index])
         distance = distances[index]
         position = QgsPointXY(*self.path.coordinates(distance))
         self.marker.setToGeometry(QgsGeometry.fromPointXY(position), self.path.crs)
@@ -667,7 +785,7 @@ class ProfileExplorer(QDockWidget):
             elif self.limit_extent.isChecked():
                 continue
             bearing = np.degrees(np.arctan2(*(end - start))) % 360
-            feature.setAttributes([float(station), float(bearing), length, width, spacing])
+            feature.setAttributes([self.station_origin.value() + float(station), float(bearing), length, width, spacing])
             features.append(feature)
         if not features:
             self.set_status("Ningún transecto intersecta la extensión del DEM. La traza sigue activa.")
@@ -681,6 +799,10 @@ class ProfileExplorer(QDockWidget):
         guide_layer = self.lines.currentLayer()
         self.guide_layer_id = guide_layer.id() if guide_layer else None
         self.series_layer_id = layer.id()
+        layer.setCustomProperty("scarpkit/guide_wkt", self.path.geometry.asWkt(16))
+        layer.setCustomProperty("scarpkit/guide_length_m", float(self.path.length))
+        layer.setCustomProperty("scarpkit/guide_crs", self.path.crs.toWkt())
+        layer.setCustomProperty("scarpkit/guide_title", self.source.title)
         self.guide_button.show()
         QgsProject.instance().addMapLayer(layer)
         self.lines.setLayer(layer)
@@ -730,6 +852,8 @@ class ProfileExplorer(QDockWidget):
     def visibility_changed(self, visible):
         if not visible:
             self.restore_map_tool()
+            self.plugin.cancel_capture()
+            self.plugin.clear_map()
             self.clear_hover()
         self.draw_line()
 

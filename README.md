@@ -8,25 +8,30 @@
 
 Explore topographic profiles, measure vertical separation between fitted surfaces, and export the geometry, elevation samples and fitting choices needed to reproduce each result.
 
-**[Download the QGIS plugin](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev13/scarpkit-qgis-0.2.0rc3.dev13.zip)** · [Installation](#install-in-qgis) · [Python example](#run-the-included-teton-example) · [Field comparisons](#field-comparisons-and-limits) · [Citation](#citation)
+**[Download the QGIS plugin](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev14/scarpkit-qgis-0.2.0rc3.dev14.zip)** · [Installation](#install-in-qgis) · [Porotoyacu figures](#porotoyacu-qgis-workflow) · [Python example](#run-the-included-teton-example) · [Citation](#citation)
 
-Pre-release `0.2.0rc3.dev13` verified in QGIS 3.34.15 and 4.4.0 on Windows.
+Current QGIS pre-release `0.2.0rc3.dev14`, tested with the Porotoyacu Fault on QGIS 3.34.15 and 4.4.0 for Windows.
 
 ![Teton Range front swath profile. The arrow shows 149.80 m of vertical separation between the fitted surfaces at the projection center.](docs/readme-teton-profile.png)
 
 *Teton Range front, sampled from the PyOSP DEM. The solid fit segments span retained samples and the dashed lines project the fits to a common position. The arrow measures their elevation difference at that position.* [Reproduce the measurement](#run-the-included-teton-example) · [DEM and sampling methods](examples/data/README.md#licking-river-y-teton)
 
-## How it works
+## How it works in QGIS
 
-1. **Explore the terrain.** Draw a line or select one from a QGIS layer. Inspect a single profile or a topographic swath with mean, minimum and maximum elevations. Move the cursor on the map or in the graph to locate the same sample.
-2. **Lay out and measure transects.** Set the spacing, length and swath width for a series along a mapped fault or a drawn trace. Choose perpendicular transects, an angle relative to the local trace, or a fixed grid azimuth. Fit the upper and lower surfaces of a straight transect and review the projection center.
-3. **Review and reproduce the result.** Check coverage and sensitivity to fitting windows and center location. Compare interpretations, then save the QGIS session or export a measurement as JSON, CSV, PDF and GeoPackage. [Methods and validation limits](#field-comparisons-and-limits)
+| Tab | Workflow |
+| --- | --- |
+| **Profile** | Draw a line or select an existing feature. Sample the centerline or a swath with mean and minimum–maximum elevations. Move the cursor on the map or graph to inspect the corresponding sample. |
+| **Transect series** | Generate transects along a mapped or drawn trace. Set spacing, length, swath width and orientation. Use the local perpendicular, an angle relative to the trace or a fixed grid azimuth. |
+| **Measure scarp** | Fit the upper and lower surfaces of a straight transect and choose the projection center. Review coverage and sensitivity. Returning to a previously measured profile restores its fitting windows and center. |
+| **Export** | Choose a profile, swath, transect series or scarp measurement. Export PDF, SVG or PNG figures, with shared axes and print scale for comparing transects. Data formats include CSV, tab-delimited TXT and XLSX with openpyxl, plus GeoPackage for series geometry and JSON for scarp measurements. |
+
+[Detailed QGIS guide in Spanish](qgis_plugin/README.md) · [Methods and validation limits](#field-comparisons-and-limits)
 
 ## Install in QGIS
 
-Use QGIS 3.34 or later with GDAL, NumPy, SciPy and Matplotlib available in the QGIS Python environment. [Release notes](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.0rc3.dev13)
+Use QGIS 3.34 or later with GDAL, NumPy, SciPy and Matplotlib available in the QGIS Python environment. [Release notes](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.0rc3.dev14)
 
-1. In QGIS, open **Plugins → Manage and Install Plugins → Install from ZIP** and select `scarpkit-qgis-0.2.0rc3.dev13.zip`.
+1. In QGIS, open **Plugins → Manage and Install Plugins → Install from ZIP** and select `scarpkit-qgis-0.2.0rc3.dev14.zip`.
 2. Load a local DEM in a projected CRS. Open **Plugins → scarpkit → Explorar perfiles**, select a DEM band and confirm its elevation unit.
 3. Draw a line or choose one from a vector layer. To measure a scarp, select a straight transect and click **Medir escarpe**. [Detailed QGIS guide in Spanish](qgis_plugin/README.md)
 
@@ -34,18 +39,27 @@ Use **Limpiar perfil** to clear map highlights and the active plot. The **Quitar
 
 Change the interface under **Plugins → scarpkit → Language… / Idioma…**. To place one perpendicular transect from the measurement panel, choose a fault layer and click **Use or pick fault line**. If one feature is already selected, Scarpkit uses it. Otherwise, click the trace on the map.
 
-![Scarpkit in QGIS showing the Porotoyacu Fault in Ecuador and a swath elevation profile linked to the map by an orange cursor.](docs/qgis-profile-explorer.png)
+## Porotoyacu QGIS workflow
 
-*Profile explorer at the Porotoyacu Fault, Ecuador. The line shows mean elevation across a 300 m swath, the shaded band spans the minimum and maximum elevations, and the orange cursor links the graph to the map.*
+![Scarpkit in QGIS with the Porotoyacu Fault, a drawn transect, four workflow tabs, and a swath profile showing mean and minimum–maximum elevations.](docs/qgis-profile-explorer.png)
 
-The Windows integration test installed the distributed ZIP in a clean profile for each QGIS version, generated five transects on a synthetic DEM and reproduced the 3.00 m separation of one transect from its exported JSON. [Tested workflow](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.0rc3.dev13)
+*Porotoyacu Fault, Ecuador. The screenshot shows a drawn profile with a 700 m swath. The curve represents the mean elevation, and the shaded band spans the minimum and maximum elevations across the swath.*
+
+The figures below were exported from the installed plugin using the Porotoyacu DEMs. The 300 m swath in the PDF follows a separate line. The clean-profile test on Windows also verified that the scarp fitting windows and center are restored when returning to the measurement and that its JSON exports successfully.
+
+| PDF | Contents |
+| --- | --- |
+| [Scarp measurement](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev14/Porotoyacu-escarpe.pdf) | Fitting windows, projected surfaces and 34.05 ± 1.96 m of vertical separation (one conditional standard error). |
+| [Topographic swath](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev14/Porotoyacu-swath.pdf) | Mean elevation, minimum–maximum band and sample coverage for a 300 m swath. |
+| [Three transects with location map](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev14/Porotoyacu-tres-transectos.pdf) | T02, T05 and T08 on identical axes in a 177 mm plate at 1:9,000 horizontal scale and 3× vertical exaggeration. |
+| [Three transects on separate pages](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev14/Porotoyacu-transectos-por-pagina.pdf) | Shared axes at 1:5,000 horizontal scale and 5× vertical exaggeration. |
 
 ## Run the included Teton example
 
 Install from the tagged source and measure the included CSV. Run these commands from a terminal with Python and Git.
 
 ```bash
-git clone --branch v0.2.0rc3.dev13 https://github.com/henryconteron/scarpkit.git
+git clone --branch v0.2.0rc3.dev14 https://github.com/henryconteron/scarpkit.git
 cd scarpkit
 python -m pip install .
 python -m scarpkit docs/benchmark_teton.csv --distance-column distance_m --elevation-column scarpkit_mean_m --upper -1050 -700 --lower 500 1800 --unit m --source "PyOSP Teton DEM clip, station 0.5" --output measurement_teton.json
@@ -148,4 +162,4 @@ Python DEM extraction uses horizontal CRS units for distance, width and output e
 
 ## Citation
 
-Cite Henry Patricio Conteron Moreta, *scarpkit*, with the version or commit used in your study and the citation for each input dataset. [v0.2.0rc3.dev13 archive](https://doi.org/10.5281/zenodo.24992923) · [Project DOI on Zenodo](https://doi.org/10.5281/zenodo.24762172)
+Cite Henry Patricio Conteron Moreta, *scarpkit*, with the version or commit used in your study and the citation for each input dataset. [Version history on Zenodo](https://doi.org/10.5281/zenodo.24762172)

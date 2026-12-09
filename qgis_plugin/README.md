@@ -4,9 +4,9 @@ Complemento de escritorio para obtener perfiles a partir de un DEM y medir separ
 
 ## Instalación y medición
 
-En **Complementos → scarpkit → Idioma… / Language…** puedes elegir **Español** o **English**. El cambio se aplica a los dos paneles abiertos y se recuerda al volver a iniciar QGIS.
+En **Complementos → scarpkit → Idioma… / Language…** puedes elegir **Español** o **English**. La preferencia se conserva al volver a iniciar QGIS.
 
-1. Descarga el ZIP de scarpkit desde GitHub. Si trabajas desde el código fuente, ejecuta `python qgis_plugin/build_zip.py` para crear `dist/scarpkit_qgis.zip`. [Descargar scarpkit para QGIS](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev13/scarpkit-qgis-0.2.0rc3.dev13.zip)
+1. Descarga el ZIP de scarpkit desde GitHub. Si trabajas desde el código fuente, ejecuta `python qgis_plugin/build_zip.py` para crear `dist/scarpkit_qgis.zip`. [Descargar scarpkit para QGIS](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev14/scarpkit-qgis-0.2.0rc3.dev14.zip)
 2. En QGIS abre **Complementos → Administrar e instalar complementos → Instalar desde ZIP** y selecciona ese archivo. Abre **Complementos → scarpkit**.
 3. Añade un GeoTIFF con CRS proyectado. En el panel elige el DEM y confirma la unidad de elevación según la fuente. El programa convierte distancias y elevaciones a metros. **Width** es el ancho total de la franja. Con ancho cero se muestrea una línea. **Step** es el espaciado máximo en ambos ejes.
 4. Pulsa **Dibujar transecto** y marca los dos extremos en el mapa. El primero corresponde a las distancias negativas del perfil. Para una sección perpendicular, elige la **Capa de fallas**, fija la **Estación (%)** y la **Longitud (m)** y pulsa **Usar o elegir línea de falla**. Si QGIS ya tiene una sola línea seleccionada en esa capa, el perfil se genera de inmediato. En los demás casos, haz clic en la traza en el mapa. El porcentaje se mide desde el inicio de la traza elegida.
@@ -15,6 +15,14 @@ En **Complementos → scarpkit → Idioma… / Language…** puedes elegir **Esp
 7. Pulsa **Export measurement**. Cada exportación crea una carpeta nueva con `transect.gpkg`, `profile.csv`, `profile.pdf` y `measurement.json`. El JSON registra el CRS, los extremos, la banda, la unidad vertical original, el tamaño de celda en metros, los parámetros y la versión del cálculo. El SHA-256 de la ventana usa celdas en orden de fila, Float64 little endian, con datos inválidos normalizados a NaN, antes de escala y conversión.
 
 ## Explorar perfiles
+
+Desde **0.2.0rc3.dev14**, un mismo panel reúne **Perfil**, **Serie de transectos**, **Medir escarpe** y **Exportar**. [Figuras de Porotoyacu exportadas en QGIS](../README.md#porotoyacu-qgis-workflow)
+
+1. En **Perfil** elige el DEM y su unidad vertical. Dibuja una línea o pulsa **Elegir en el mapa** y haz clic en la traza. El ancho cero genera un perfil de línea. Con un ancho positivo, la curva muestra la media de la franja y la banda abarca sus extremos.
+2. En **Serie de transectos** fija orientación, longitud y separación. Si la guía es un tramo recortado, introduce su estación inicial a lo largo de la falla. Pulsa **Generar transectos**. El selector de transecto cambia el perfil activo. Con **Elegir en el mapa**, cada clic sobre un transecto de la serie alterna su selección para exportar.
+3. En **Medir escarpe** marca las dos ventanas y el centro. **Ajuste e incertidumbre** permite introducir las distancias numéricamente y revisar las opciones de sensibilidad. El selector de perfiles recupera las ventanas y el centro de cada interpretación.
+4. En **Exportar** elige el origen, los elementos y el formato. Para comparar tres perfiles, marca los tres en la lista y elige **Seleccionados → Gráfica → PDF → Lámina con mapa**. La lámina mide 177 mm de ancho y comparte los ejes entre los perfiles. **Una figura por transecto** permite un PDF multipágina y ofrece **Mismos ejes**. Para conservar la escala física, imprime al 100 %.
+5. **Datos** exporta CSV, TXT tabulado o Excel (XLSX con openpyxl). La serie también admite GeoPackage y la medición, JSON. **Exportar medición** en la pestaña de escarpes sigue generando la carpeta con el perfil, la geometría, la figura y el registro reproducible.
 
 En la versión de desarrollo, abre **Complementos → scarpkit → Explorar perfiles**. El panel se acopla debajo del mapa. Elige un DEM local con CRS proyectado, la banda y su unidad vertical. Selecciona una capa de líneas si quieres recorrer geometrías existentes.
 

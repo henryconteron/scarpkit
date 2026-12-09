@@ -277,7 +277,7 @@ def verify_explorer(iface, dem):
     assert not explorer_plugin.points and canvas.mapTool() is not explorer_plugin.map_tool
     canvas.setDestinationCrs(dem.crs())
     canvas.setExtent(dem.extent())
-    panel.close()
+    explorer_plugin.show_explorer()
 
     fid = explorer.source.feature_id
     assert guides.startEditing()
@@ -329,6 +329,7 @@ def verify_explorer(iface, dem):
     assert explorer.swath.max[90] > explorer.swath.min[90]
     explorer.spacing.setValue(30)
     explorer.length.setValue(40)
+    explorer.tasks.setCurrentIndex(1)
     explorer.generate_button.click()
     series = explorer.lines.currentLayer()
     stations = sorted(series.getFeatures(), key=lambda f: f["estacion_m"])
@@ -341,6 +342,19 @@ def verify_explorer(iface, dem):
     canvas.setLayers([series, guides, dem])
     map_click(500070, 4900070)
     assert "estación 30 m" in explorer.status.text()
+    assert series.selectedFeatureIds() == [stations[1].id()]
+    explorer.tasks.setCurrentIndex(3)
+    output = explorer.output
+    assert output.origin.currentData() == "series"
+    assert output.selected_ids() == [stations[1].id()]
+    for i in (2, 3):
+        output.features.item(i).setCheckState(Qt.CheckState.Checked)
+    with TemporaryDirectory() as directory:
+        pdf = Path(directory) / "sections.pdf"
+        output.export_to(pdf)
+        assert pdf.read_bytes().startswith(b"%PDF")
+    assert sorted(series.selectedFeatureIds()) == [f.id() for f in stations[1:4]]
+    explorer.tasks.setCurrentIndex(1)
     assert not explorer.generate_button.isEnabled()
     explorer.update_removal_menu()
     assert explorer.remove_transect_action.isEnabled() and explorer.remove_series_action.isEnabled()
@@ -515,7 +529,7 @@ def run(work):
     plugin.initGui()
     plugin.show_panel()
     panel = plugin.panel
-    main_window.resizeDocks([panel], [620], Qt.Orientation.Horizontal)
+    main_window.resizeDocks([plugin.explorer], [430], Qt.Orientation.Vertical)
     panel.dem.setLayer(dem)
     assert panel.elevation_unit.currentText() == "US survey feet", panel.status.text()
     panel.width.setValue(12)

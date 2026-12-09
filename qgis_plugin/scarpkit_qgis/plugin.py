@@ -13,7 +13,7 @@ from qgis.core import (
 from qgis.gui import QgsMapToolEmitPoint, QgsMapToolIdentifyFeature, QgsRubberBand
 from qgis.PyQt.QtCore import QLocale, Qt
 from qgis.PyQt.QtGui import QAction, QColor
-from qgis.PyQt.QtWidgets import QInputDialog
+from qgis.PyQt.QtWidgets import QInputDialog, QWidget
 
 from .explorer import ProfileExplorer
 from .language import translate
@@ -63,8 +63,6 @@ class ScarpPlugin:
             self.explorer.deleteLater()
         if self.panel is not None:
             self.cancel_capture()
-            self.iface.removeDockWidget(self.panel)
-            self.panel.deleteLater()
         self.iface.removePluginMenu("scarpkit", self.action)
         self.iface.removePluginMenu("scarpkit", self.explore_action)
         self.iface.removePluginMenu("scarpkit", self.language_action)
@@ -97,16 +95,18 @@ class ScarpPlugin:
             self.set_language(languages[label])
 
     def show_panel(self):
-        if self.panel is None:
-            self.panel = ScarpPanel(self)
-            self.iface.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.panel)
-        self.panel.show()
-        self.panel.raise_()
+        self.show_workspace(2)
 
     def show_explorer(self):
+        self.show_workspace(0)
+
+    def show_workspace(self, task):
         if self.explorer is None:
+            self.panel = ScarpPanel(self)
+            self.panel.setTitleBarWidget(QWidget())
             self.explorer = ProfileExplorer(self)
             self.iface.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.explorer)
+        self.explorer.tasks.setCurrentIndex(task)
         self.explorer.show()
         self.explorer.raise_()
 

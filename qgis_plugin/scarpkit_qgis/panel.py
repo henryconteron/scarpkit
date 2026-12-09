@@ -165,6 +165,18 @@ class ScarpPanel(QDockWidget):
         layout.addLayout(choices)
 
         review_form = QFormLayout()
+        self.window_fields = {}
+        for key, label in (("upper", "Ventana alta (m)"), ("lower", "Ventana baja (m)")):
+            interval = QHBoxLayout()
+            self.window_fields[key] = [number(0, minimum=-1e9, maximum=1e9) for _ in range(2)]
+            for field in self.window_fields[key]:
+                interval.addWidget(field)
+            review_form.addRow(self.labels.label(label), interval)
+        self.center_field = number(0, minimum=-1e9, maximum=1e9)
+        review_form.addRow(self.labels.label("Centro de medición (m)"), self.center_field)
+        apply_windows = self.labels.button("Aplicar distancias")
+        apply_windows.clicked.connect(self.apply_distances)
+        review_form.addRow(apply_windows)
         self.window_shift = number(0)
         self.labels.bind(self.window_shift.setSpecialValueText, "One sample")
         self.labels.bind(self.window_shift.setToolTip, "Distance to move each fitting window in the sensitivity check.")
@@ -189,7 +201,7 @@ class ScarpPanel(QDockWidget):
                 "Set both spatial error parameters from the study's profile error model. "
                 "Record their source in the notes."
             )
-            review_form.addRow(label, field)
+            review_form.addRow(self.labels.label(label), field)
         self.center_sigma = number(0, decimals=6)
         self.labels.bind(self.center_sigma.setSpecialValueText, "Fixed")
         self.labels.bind(
@@ -198,7 +210,14 @@ class ScarpPanel(QDockWidget):
             "spatial error parameters and record the position uncertainty source."
         )
         review_form.addRow(self.labels.label("Center SD (m)"), self.center_sigma)
-        layout.addLayout(review_form)
+        review_options = QWidget()
+        review_options.setLayout(review_form)
+        review_options.hide()
+        expand_review = self.labels.button("Ajuste e incertidumbre")
+        expand_review.setCheckable(True)
+        expand_review.toggled.connect(review_options.setVisible)
+        layout.addWidget(expand_review)
+        layout.addWidget(review_options)
 
         self.status = QLabel()
         self.status.setWordWrap(True)
@@ -559,7 +578,28 @@ class ScarpPanel(QDockWidget):
         self.center = None
         self.refresh()
 
+    def apply_distances(self):
+        if self.swath is None:
+            return
+        windows = {side: tuple(box.value() for box in boxes)
+                   for side, boxes in self.window_fields.items()}
+        center = self.center_field.value()
+        try:
+            params = self.measurement_parameters()
+            params.update(upper_range=windows["upper"], lower_range=windows["lower"], scarp_center=center)
+            sk.measure_scarp(self.swath.distance, self.swath.mean, **params)
+        except ValueError as exc:
+            self.set_status(str(exc), error=True)
+            return
+        self.windows = windows
+        self.center = center
+        self.refresh()
+
     def refresh(self):
+        for side, fields in self.window_fields.items():
+            for field, value in zip(fields, self.windows.get(side, (0., 0.))):
+                field.setValue(value)
+        self.center_field.setValue(self.center if self.center is not None else 0.)
         self.metrics = None
         self.export.setEnabled(False)
         if self.swath is None:
@@ -578,6 +618,7 @@ class ScarpPanel(QDockWidget):
                 self.set_status(str(exc), error=True)
             else:
                 self.export.setEnabled(True)
+                self.center_field.setValue(self.metrics.scarp_center)
                 self.set_status(
                     "Review the projected lines and the sensitivity range before exporting."
                 )

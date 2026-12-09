@@ -252,6 +252,45 @@ EN = {
 }
 
 
+EN.update({
+    "Terminar dibujo": "Finish drawing",
+    "Aplicar distancias": "Apply distances", "Ventana alta (m)": "Upper window (m)",
+    "Ventana baja (m)": "Lower window (m)", "Centro de medición (m)": "Measurement center (m)",
+    "Franja de": "Swath along", "Línea del mapa": "Map line", "Transecto activo": "Active transect",
+    "{n} posiciones": "{n} positions", "Celda {s:.2f} m": "Cell {s:.2f} m",
+    "Distancia desde el inicio (km)": "Distance from start (km)",
+    "Cobertura completa en {n}/{total} posiciones · {count} muestras transversales": "Full coverage at {n}/{total} positions · {count} cross-track samples",
+    "Horizontal 1:": "Horizontal 1:",
+    "Perfil": "Profile", "Serie de transectos": "Transect series", "Exportar": "Export",
+    "Estación inicial (m)": "Starting station (m)", "Ajuste e incertidumbre": "Fit and uncertainty",
+    "Origen": "Source", "Perfil de franja (swath)": "Swath profile", "Salida": "Output",
+    "Gráfica": "Figure", "Datos": "Data", "Formato": "Format", "Incluir": "Include",
+    "Activo": "Active", "Seleccionados": "Selected", "Toda la serie": "Entire series",
+    "Disposición": "Layout", "Lámina con mapa · 177 mm": "Map and profiles · 177 mm",
+    "Una figura por transecto": "One figure per transect", "Transectos superpuestos": "Overlaid transects",
+    "Mismos ejes": "Shared axes", "Incluir posición del cursor": "Include cursor position",
+    "Escala": "Scale", "Ajustar al tamaño": "Fit to size", "Escala de impresión": "Print scale",
+    "Exageración vertical": "Vertical exaggeration", "Ancho útil (mm)": "Plot width (mm)",
+    "Alto útil (mm)": "Plot height (mm)", "Resolución (ppp)": "Resolution (dpi)",
+    "Distancia (m)": "Distance (m)", "Vista previa": "Preview", "Exportar {n} de {total}": "Export {n} of {total}",
+    "Selecciona al menos un transecto.": "Select at least one transect.",
+    "Selecciona los datos en la pestaña de origen.": "Select the data in the source tab.",
+    "Regenera la serie para incluir su traza en la lámina.": "Regenerate the series to include its guide in the map.",
+    "Estación {s:g} m": "Station {s:g} m", "Ancho {w:g} m · Paso máx. {s:g} m": "Width {w:g} m · Max. step {s:g} m",
+    "Cruce con la traza": "Mapped trace crossing", "Traza": "Trace", "Transecto · inicio": "Transect · start",
+    "Perfil de línea central": "Centerline profile", "No se pudo leer el relieve del DEM.": "Could not read the DEM relief.",
+    "Marca {d:g} m · Media {z:.2f} m · {n}/{total} muestras válidas": "Marker {d:g} m · Mean {z:.2f} m · {n}/{total} valid samples",
+})
+ES.update({
+    "window sensitivity": "sensibilidad a las ventanas", "incomplete window shifts": "desplazamientos de ventana incompletos",
+    "long extrapolation": "extrapolación larga", "fit sensitive to exclusions": "ajuste sensible a la exclusión de muestras",
+    "many excluded samples": "numerosas muestras excluidas", "surface order reversed": "orden de superficies invertido",
+    "too few samples for screening": "pocas muestras para detectar atípicos", "center at face boundary": "centro en el límite de la cara",
+    "Profile error SD (m)": "DE del error de elevación (m)", "Correlation length (m)": "Longitud de correlación (m)",
+    "Choose valid fitting windows and a center before exporting.": "Elige ventanas válidas y un centro antes de exportar.",
+})
+
+
 def translate(language, source, /, **values):
     message = (ES if language == "es" else EN).get(source, source)
     return message.format(**values) if values else message
