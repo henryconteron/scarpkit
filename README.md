@@ -41,9 +41,9 @@ Change the interface under **Plugins → scarpkit → Language… / Idioma…**.
 
 ## Porotoyacu QGIS workflow
 
-![Scarpkit in QGIS with the Porotoyacu Fault, a drawn transect, four workflow tabs, and a swath profile showing mean and minimum–maximum elevations.](docs/qgis-profile-explorer.png)
+![Scarpkit's Profile tab in QGIS, with a transect crossing the Porotoyacu Fault and an orange marker at the corresponding position on the map and elevation graph.](docs/qgis-profile-explorer.png)
 
-*Porotoyacu Fault, Ecuador. The screenshot shows a drawn profile with a 700 m swath. The curve represents the mean elevation, and the shaded band spans the minimum and maximum elevations across the swath.*
+*Porotoyacu Fault, Ecuador. The 1.4 km transect samples a 700 m swath. The curve shows the mean elevation, the shaded band shows the minimum and maximum, and the orange marker links the active sample on the map and graph.*
 
 ### Transect series, measurement and export
 
