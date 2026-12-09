@@ -18,22 +18,23 @@ El piloto usa 0,20 m como tolerancia de comparación de campo y de diferencia en
 
 ## Coordinación del piloto con la versión publicada
 
-Entrega el mismo `nura_piloto.zip` a los tres operadores. El paquete contiene los diez recortes con cobertura de la cohorte original, códigos nuevos en orden aleatorio y el ZIP de QGIS de la versión que se evalúa. Conserva `coordinacion_casos.csv` por separado. La tabla enlaza los códigos con los controles publicados. Las coordenadas de los datos permiten identificar el sitio, de modo que se solicita que los participantes se abstengan de consultar las referencias y que anoten cualquier conocimiento previo de los casos.
+Entrega el mismo `nura_piloto.zip` a los tres operadores. El paquete de dev14 conserva los diez recortes con cobertura y los códigos del paquete anterior. Incluye el instalador de Scarpkit `0.2.0rc3.dev14`. Conserva en privado el `coordinacion_casos.csv` correspondiente a los códigos del ZIP entregado. La tabla enlaza los códigos con los controles publicados. Las coordenadas de los datos permiten identificar el sitio, de modo que se solicita que los participantes se abstengan de consultar las referencias y que anoten cualquier conocimiento previo de los casos. [ZIP y checksum del piloto](GU%C3%8DA.md)
 
 Antes de iniciar, registra la versión y el SHA-256 del ZIP, el plazo y el canal privado de entrega. Asigna códigos a los participantes y mantén sus datos de contacto separados de las mediciones. Aclara que se publicarán resultados del piloto resumidos y acuerda con ellos cualquier uso de notas textuales o identificación. Guarda los archivos originales. Si una persona solicita aclaraciones de procedimiento, comparte la misma aclaración con el grupo antes del cierre sin orientar la elección de superficies o centro.
 
 En el resumen principal, registra cuántos de los diez casos tienen tres mediciones válidas y cuántos de esos casos tienen un rango entre operadores de hasta 0,20 m. Presenta también el número que cumple ambas condiciones sobre el total de diez. Conserva los casos con solo dos valores y sus diferencias en la tabla descriptiva. Los pares de un mismo caso comparten mediciones y se interpretan como observaciones relacionadas. Compara aparte con la componente de campo. Describe los problemas de cobertura, de interpretación y de instalación, y cualquier desviación acordada antes de examinar las referencias. La muestra sirve para diagnosticar el flujo con transectos fijos en Nura. Una decisión de versión estable debe tomar en cuenta las causas de las discrepancias y el alcance de uso que se quiera declarar.
 
-Para generar el paquete desde los datos de la cohorte y el ZIP descargado de GitHub:
+Si necesitas generar un paquete con un nuevo orden aleatorio, usa los datos de la cohorte y el instalador de dev14 descargado de GitHub. Guarda el manifiesto privado que se genera junto con ese paquete.
 
 ```sh
-python examples/validation_operators/prepare_pilot.py --plugin ruta/scarpkit-qgis-0.2.0rc3.dev7.zip --output dist/piloto-nura
+python examples/validation_operators/prepare_pilot.py --plugin ruta/scarpkit-qgis-0.2.0rc3.dev14.zip --output dist/piloto-nura
 ```
 
-Después del cierre, coloca las carpetas con los códigos de operador en `entregas` y usa la misma versión de scarpkit que contiene el paquete:
+Después del cierre, coloca las carpetas con los códigos de operador en `entregas`. Usa el manifiesto del ZIP entregado e instala, en un entorno de Python separado, el motor de la etiqueta `v0.2.0rc3.dev14`. El complemento aparece como dev14 en QGIS y su motor se identifica como `0.2.0rc3.dev13` en `software.scarpkit` dentro del JSON. Para confirmar qué complemento se usó, consulta la versión registrada por cada operador en `sesion.txt`. Conserva los JSON originales.
 
 ```sh
-python examples/validation_operators/score.py entregas --crops dist/piloto-nura/coordinacion_casos.csv --output evaluacion_nura
+python -m pip install "scarpkit[gis] @ git+https://github.com/henryconteron/scarpkit.git@v0.2.0rc3.dev14"
+python examples/validation_operators/score.py entregas --crops ruta/privada/coordinacion_casos.csv --output evaluacion_nura
 ```
 
 `intentos.csv` conserva cada intento, `casos.csv` recoge el número de medidas válidas y el rango por caso, `pares.csv` detalla las diferencias entre personas y `resumen.csv` agrupa por sector. Las tablas de trabajo pueden contener observaciones de participantes y sirven para preparar el resumen público.

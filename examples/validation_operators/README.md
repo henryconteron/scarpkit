@@ -2,7 +2,7 @@
 
 ## Piloto con operadores
 
-El paquete conserva scarpkit `0.2.0rc3.dev7` para que los operadores utilicen la misma versión durante el piloto. Incluye diez casos codificados, la guía y las plantillas de entrega. Completa las mediciones sin consultar los resultados de diagnóstico de este repositorio. Envía los archivos a la coordinación por el canal privado acordado. [Guía para participantes y descargas](GU%C3%8DA.md)
+El paquete incluye el instalador probado de scarpkit `0.2.0rc3.dev14`, los diez casos codificados, la guía y las plantillas de entrega. Usa el instalador incluido y completa las mediciones antes de consultar los resultados de diagnóstico de este repositorio. Envía los archivos a la coordinación por el canal privado acordado. [Guía para participantes y descargas](GU%C3%8DA.md)
 
 La coordinación conserva la correspondencia de los códigos del piloto con los controles de campo y la usa al cerrar la ronda. [Protocolo y comando de evaluación](PROTOCOL.md#coordinación-del-piloto-con-la-versión-publicada) · [Evaluador](score.py)
 

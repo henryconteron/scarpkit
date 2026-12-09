@@ -24,14 +24,13 @@ def prepare(data, plugin, output):
     register = io.StringIO()
     writer = csv.writer(register)
     writer.writerow(("caso", "estado", "archivo_json", "observaciones"))
-    with TemporaryDirectory() as work, ZipFile(
-        output / "nura_piloto.zip", "w", ZIP_DEFLATED
-    ) as archive:
+    package = output / "nura_piloto.zip"
+    with TemporaryDirectory() as work, ZipFile(package, "w", ZIP_DEFLATED) as archive:
         archive.write(Path(__file__).with_name("GUÍA.md"), "GUIA.md")
         archive.write(plugin, "scarpkit_qgis.zip")
         archive.writestr(
             "sesion.txt",
-            "Código de operador:\nVersión de QGIS:\nSistema operativo:\n"
+            "Código de operador:\nVersión de QGIS:\nVersión de Scarpkit:\nSistema operativo:\n"
             "Experiencia en QGIS y geomorfología:\nMinutos de instalación:\n"
             "Minutos para completar los casos:\nProblemas técnicos:\n",
         )
@@ -53,6 +52,8 @@ def prepare(data, plugin, output):
             manifest.append({**reference, "original_case": reference["case"], "case": code})
             writer.writerow((code, "", f"{code}.json", ""))
         archive.writestr("registro.csv", register.getvalue())
+    digest = hashlib.sha256(package.read_bytes()).hexdigest()
+    package.with_suffix(".sha256").write_text(f"{digest}  {package.name}\n", encoding="ascii")
     write_csv(output / "coordinacion_casos.csv", manifest)
 
 
