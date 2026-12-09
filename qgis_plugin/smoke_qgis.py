@@ -8,6 +8,7 @@ from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from unittest.mock import patch
 from zipfile import ZipFile
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -32,7 +33,13 @@ from qgis.gui import QgsMapCanvas
 from qgis.PyQt.QtCore import QPoint, Qt, QTimer
 from qgis.PyQt.QtGui import QFont, QFontDatabase
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QApplication, QLineEdit, QMainWindow, QTableWidget
+from qgis.PyQt.QtWidgets import (
+    QApplication,
+    QInputDialog,
+    QLineEdit,
+    QMainWindow,
+    QTableWidget,
+)
 
 
 def write_dem(path, *, partial_coverage=False):
@@ -170,6 +177,8 @@ def verify_long_measurement(explorer, dem):
         assert hashlib.sha256(raw.astype("<f8").tobytes()).hexdigest() == window["sha256"]
     dataset = None
     panel.close()
+    assert explorer.plugin.line_band.numberOfVertices() == 0
+    assert explorer.plugin.swath_band.numberOfVertices() == 0
     explorer.dem.setLayer(dem)
     explorer.width.setValue(0)
     explorer.step.setValue(1)
@@ -298,6 +307,21 @@ def verify_explorer(iface, dem):
         explorer.draw_tool.canvasClicked.emit(QgsPointXY(*point), Qt.MouseButton.LeftButton)
     explorer.draw_tool.canvasClicked.emit(QgsPointXY(*bent[-1]), Qt.MouseButton.RightButton)
     assert len(explorer.path.points) == 3
+    explorer.hover(SimpleNamespace(inaxes=explorer.ax, xdata=75))
+    assert explorer.marker.numberOfVertices() and explorer.line_band.numberOfVertices()
+    explorer.draw_button.click()
+    explorer.draw_tool.canvasClicked.emit(QgsPointXY(*bent[0]), Qt.MouseButton.LeftButton)
+    assert explorer.draft_band.numberOfVertices()
+    explorer.clear_button.click()
+    assert explorer.source is explorer.path is explorer.swath is None
+    assert not explorer.draw_points and not explorer.generate_button.isEnabled()
+    assert all(not band.numberOfVertices() for band in
+               (explorer.marker, explorer.line_band, explorer.draft_band))
+    assert guides.featureCount() == 2 and explorer.lines.currentLayer() is guides
+    explorer.draw_button.click()
+    for point in bent:
+        explorer.draw_tool.canvasClicked.emit(QgsPointXY(*point), Qt.MouseButton.LeftButton)
+    explorer.draw_tool.canvasClicked.emit(QgsPointXY(*bent[-1]), Qt.MouseButton.RightButton)
     explorer.width.setValue(10)
     explorer.width.editingFinished.emit()
     assert explorer.swath.requested_samples_per_position == 11
@@ -308,6 +332,7 @@ def verify_explorer(iface, dem):
     series = explorer.lines.currentLayer()
     stations = sorted(series.getFeatures(), key=lambda f: f["estacion_m"])
     assert [f["estacion_m"] for f in stations] == [0, 30, 60, 90, 120]
+    assert all(f["ancho_m"] == 10 and f["separacion_m"] == 30 for f in stations)
     assert all(np.isclose(f.geometry().length(), 40) for f in stations)
     np.testing.assert_allclose([stations[0]["azimut_deg"], stations[-1]["azimut_deg"]], [180, 90])
     assert explorer.swath is not None and explorer.swath.requested_samples_per_position == 11
@@ -316,6 +341,12 @@ def verify_explorer(iface, dem):
     map_click(500070, 4900070)
     assert "estación 30 m" in explorer.status.text()
     assert not explorer.generate_button.isEnabled()
+    explorer.update_removal_menu()
+    assert explorer.remove_transect_action.isEnabled() and explorer.remove_series_action.isEnabled()
+    explorer.remove_transect_action.trigger()
+    assert series.featureCount() == 4 and explorer.swath is None
+    map_click(500040, 4900070)
+    assert explorer.swath is not None and "estación 0 m" in explorer.status.text()
     explorer.guide_button.click()
     assert explorer.lines.currentLayer() is guides and explorer.source.layer_id is None
     np.testing.assert_array_equal(explorer.path.points, bent)
@@ -345,6 +376,18 @@ def verify_explorer(iface, dem):
 
     explorer.guide_button.click()
     assert explorer.source.layer_id == guides.id() and explorer.generate_button.isEnabled()
+    explorer.orientation.setCurrentIndex(explorer.orientation.findData("relative"))
+    explorer.azimuth.setValue(30)
+    explorer.generate_button.click()
+    relative = explorer.lines.currentLayer()
+    ordered = sorted(relative.getFeatures(), key=lambda f: f["estacion_m"])
+    np.testing.assert_allclose([ordered[0]["azimut_deg"], ordered[-1]["azimut_deg"]], [120, 30])
+    relative_id = relative.id()
+    with patch.object(QInputDialog, "getItem", side_effect=lambda *args: (args[3][args[4]], True)):
+        explorer.remove_series_action.trigger()
+    assert project.mapLayer(relative_id) is None
+    assert explorer.lines.currentLayer() is guides and explorer.source.layer_id == guides.id()
+    assert project.mapLayer(fixed.id()) is fixed and project.mapLayer(series.id()) is series
     verify_long_measurement(explorer, dem)
     explorer.draw_button.click()
     for x in (499880, 500080):

@@ -243,6 +243,7 @@ class ScarpPanel(QDockWidget):
 
     def closeEvent(self, event):
         self.plugin.cancel_capture()
+        self.plugin.clear_map()
         super().closeEvent(event)
 
     def set_status(self, message, error=False):

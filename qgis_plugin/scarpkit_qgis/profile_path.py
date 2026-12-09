@@ -121,7 +121,7 @@ class ProfilePath:
         east, north = np.moveaxis(centers + offsets * across, -1, 0)
         return distance, east, north
 
-    def transects(self, spacing, length, azimuth=None):
+    def transects(self, spacing, length, azimuth=None, *, relative_angle=90.0):
         # Start at the start vertex and include the end only when it lies on
         # the regular spacing, allowing for small projected-coordinate errors.
         tolerance = max(1e-10 * spacing, 4 * np.spacing(np.max(np.abs(self.points))) * self.xy_to_m)
@@ -135,7 +135,10 @@ class ProfilePath:
         if single_midpoint:
             stations[0] = self.length / 2
         if azimuth is None:
-            direction = self.tangents(stations)[:, ::-1] * np.array([1.0, -1.0])
+            tangent = self.tangents(stations)
+            normal = tangent[:, ::-1] * np.array([1.0, -1.0])
+            angle = np.radians(relative_angle)
+            direction = np.cos(angle) * tangent + np.sin(angle) * normal
         else:
             angle = np.radians(azimuth)
             direction = np.array([np.sin(angle), np.cos(angle)])

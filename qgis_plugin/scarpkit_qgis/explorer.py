@@ -35,7 +35,9 @@ from qgis.PyQt.QtWidgets import (
     QComboBox,
     QDockWidget,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
+    QMenu,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
@@ -57,6 +59,8 @@ class ProfileSource:
 
 
 class ProfileExplorer(QDockWidget):
+    SERIES_PROPERTY = "scarpkit/profile_series"
+
     def __init__(self, plugin):
         super().__init__("scarpkit · Explorar perfiles", plugin.iface.mainWindow())
         self.setObjectName("ScarpkitProfileExplorer")
@@ -131,7 +135,11 @@ class ProfileExplorer(QDockWidget):
         self.draw_button = self.add_button(row, "Dibujar", self.start_drawing)
         self.pick_button = self.add_button(row, "Elegir en el mapa", self.start_picking)
         self.selected_button = self.add_button(row, "Usar línea seleccionada", self.use_selection)
-        for label, widget in (("Ancho total (m)", self.width), ("Paso máx. (m)", self.step)):
+        self.selected_button.setToolTip("Usa la línea seleccionada como perfil activo y como guía de la serie.")
+        self.clear_button = self.add_button(row, "Limpiar perfil", self.clear_profile)
+        self.clear_button.setToolTip("Quita el dibujo activo, la gráfica y las marcas de scarpkit del mapa.")
+        self.width.setToolTip("Ancho total de muestreo del perfil y de la serie. Cero muestrea solo el eje.")
+        for label, widget in (("Ancho de franja (m)", self.width), ("Paso máx. (m)", self.step)):
             row.addWidget(QLabel(label))
             row.addWidget(widget)
         row.addStretch()
@@ -139,21 +147,22 @@ class ProfileExplorer(QDockWidget):
         layout.addLayout(row)
 
         self.orientation = QComboBox()
-        self.orientation.addItems(["Perpendicular a la traza", "Azimut fijo"])
+        self.orientation.addItem("Perpendicular a la traza", "normal")
+        self.orientation.addItem("Azimut fijo", "azimuth")
+        self.orientation.addItem("Ángulo respecto a la traza", "relative")
         self.spacing = number(50, minimum=0.001)
         self.length = number(100, minimum=0.001)
         self.azimuth = number(90, maximum=359.999)
-        self.azimuth.setToolTip("Grados en sentido horario desde el norte de cuadrícula del DEM.")
-        self.azimuth.setEnabled(False)
+        self.angle_label = QLabel("Azimut (°)")
         row = QHBoxLayout()
         row.addWidget(QLabel("Serie"))
         row.addWidget(self.orientation)
         for label, widget in (
-            ("Azimut (°)", self.azimuth),
+            (self.angle_label, self.azimuth),
             ("Separación (m)", self.spacing),
             ("Longitud (m)", self.length),
         ):
-            row.addWidget(QLabel(label))
+            row.addWidget(label if isinstance(label, QLabel) else QLabel(label))
             row.addWidget(widget)
         row.addStretch()
         self.limit_extent = QCheckBox("Solo en extensión del DEM")
@@ -162,6 +171,13 @@ class ProfileExplorer(QDockWidget):
         self.generate_button = self.add_button(row, "Generar transectos", self.generate)
         self.guide_button = self.add_button(row, "Volver a la traza", self.restore_guide)
         self.guide_button.hide()
+        remove = QPushButton("Quitar…")
+        menu = QMenu(remove)
+        self.remove_transect_action = menu.addAction("Quitar transecto activo", self.remove_transect)
+        self.remove_series_action = menu.addAction("Quitar una serie temporal…", self.choose_series_to_remove)
+        menu.aboutToShow.connect(self.update_removal_menu)
+        remove.setMenu(menu)
+        row.addWidget(remove)
         layout.addLayout(row)
 
         self.status = QLabel()
@@ -184,7 +200,8 @@ class ProfileExplorer(QDockWidget):
         self.band.valueChanged.connect(self.band_changed)
         for box in (self.width, self.step):
             box.editingFinished.connect(self.update_profile)
-        self.orientation.currentIndexChanged.connect(lambda index: self.azimuth.setEnabled(index == 1))
+        self.orientation.currentIndexChanged.connect(self.orientation_changed)
+        self.orientation_changed()
         self.measure_button.clicked.connect(self.open_measurement)
         self.visibilityChanged.connect(self.visibility_changed)
         self.dem_changed(None)
@@ -300,6 +317,102 @@ class ProfileExplorer(QDockWidget):
         self.draw_points.clear()
         self.draft_band.reset(Qgis.GeometryType.Line)
 
+    def clear_profile(self):
+        self.restore_map_tool()
+        self.clear_draft()
+        self.source = None
+        self.plugin.clear_map()
+        self.update_profile()
+
+    def orientation_changed(self):
+        mode = self.orientation.currentData()
+        self.azimuth.setEnabled(mode != "normal")
+        self.angle_label.setEnabled(mode != "normal")
+        if mode == "relative":
+            self.angle_label.setText("Giro local (°)")
+            self.azimuth.setToolTip("Ángulo horario desde el sentido de avance de la traza en cada estación.")
+        else:
+            self.angle_label.setText("Azimut (°)")
+            self.azimuth.setToolTip("Grados en sentido horario desde el norte de cuadrícula del DEM.")
+
+    @classmethod
+    def is_temporary_series(cls, layer):
+        if layer is None or layer.providerType() != "memory":
+            return False
+        if layer.geometryType() != Qgis.GeometryType.Line:
+            return False
+        # Earlier Scarpkit versions left unmarked memory layers in the project.
+        return bool(layer.customProperty(cls.SERIES_PROPERTY) or (
+            layer.name().startswith("Transectos de ")
+            and layer.fields().names() == ["estacion_m", "azimut_deg"]
+        ))
+
+    def temporary_series(self):
+        return [(layer.id(), layer.name()) for layer in QgsProject.instance().mapLayers().values()
+                if self.is_temporary_series(layer)]
+
+    def active_transect_layer(self):
+        layer = self.lines.currentLayer()
+        if (self.is_temporary_series(layer) and self.source is not None
+                and self.source.layer_id == layer.id()):
+            return layer
+        return None
+
+    def update_removal_menu(self):
+        self.remove_transect_action.setEnabled(self.active_transect_layer() is not None)
+        self.remove_series_action.setEnabled(bool(self.temporary_series()))
+
+    def remove_transect(self):
+        layer = self.active_transect_layer()
+        if layer is None:
+            return
+        fid = self.source.feature_id
+        if layer.isEditable():
+            removed = layer.deleteFeature(fid)
+        else:
+            removed = layer.dataProvider().deleteFeatures([fid])
+        if not removed:
+            self.status.setText("QGIS no pudo quitar el transecto.")
+            return
+        layer.updateExtents()
+        layer.triggerRepaint()
+        self.feature_removed(fid)
+        self.plugin.clear_map()
+        self.status.setText("Transecto retirado. Puedes elegir otro en el mapa.")
+
+    def choose_series_to_remove(self):
+        series = self.temporary_series()
+        if not series:
+            return
+        layer = self.lines.currentLayer()
+        active = layer.id() if layer is not None else None
+        selected = next((i for i, (layer_id, _) in enumerate(series) if layer_id == active), 0)
+        names = [f"{i}. {name}" for i, (_, name) in enumerate(series, 1)]
+        choice, ok = QInputDialog.getItem(
+            self, "Quitar serie temporal", "Serie que se retirará del proyecto", names, selected, False
+        )
+        if ok:
+            self.remove_series(series[names.index(choice)][0])
+
+    def remove_series(self, layer_id):
+        project = QgsProject.instance()
+        layer = project.mapLayer(layer_id)
+        if not self.is_temporary_series(layer):
+            return
+        selected = self.lines.currentLayer() is layer
+        restore = selected and layer_id == self.series_layer_id and self.guide is not None
+        if restore:
+            self.restore_guide()
+        elif selected:
+            self.clear_profile()
+            self.lines.setLayer(None)
+        elif layer_id == self.series_layer_id:
+            self.reset_guide()
+        project.removeMapLayer(layer_id)
+        if selected:
+            self.plugin.clear_map()
+        self.status.setText("Serie temporal retirada del proyecto.")
+
     def map_crs_changed(self):
         if self.canvas.mapTool() is self.draw_tool:
             self.restore_map_tool()
@@ -368,10 +481,7 @@ class ProfileExplorer(QDockWidget):
                 if gaps:
                     message += f" · {gaps} posiciones con cobertura incompleta"
         self.status.setText(message)
-        browsing_series = (
-            self.guide is not None and self.source is not None
-            and self.source.layer_id == self.series_layer_id
-        )
+        browsing_series = self.active_transect_layer() is not None
         self.generate_button.setEnabled(self.path is not None and not browsing_series)
         self.measure_button.setEnabled(self.swath is not None and self.path.is_straight)
         self.draw_profile()
@@ -462,11 +572,20 @@ class ProfileExplorer(QDockWidget):
         self.cursor_info.setText(" ")
 
     def generate(self):
+        if self.path is None or self.active_transect_layer() is not None:
+            return
         length = self.length.value()
-        azimuth = self.azimuth.value() if self.orientation.currentIndex() else None
+        width = self.width.value()
+        spacing = self.spacing.value()
+        step = self.step.value()
+        mode = self.orientation.currentData()
+        azimuth = self.azimuth.value() if mode == "azimuth" else None
+        relative_angle = self.azimuth.value() if mode == "relative" else 90.0
         try:
-            check_sample_count(length, self.width.value(), self.step.value())
-            stations, starts, ends = self.path.transects(self.spacing.value(), length, azimuth)
+            check_sample_count(length, width, step)
+            stations, starts, ends = self.path.transects(
+                spacing, length, azimuth, relative_angle=relative_angle
+            )
             dataset, scale, _ = raster_info(self.dem.currentLayer())
             transform = dataset.GetGeoTransform(can_return_null=True)
             if transform is None:
@@ -483,19 +602,20 @@ class ProfileExplorer(QDockWidget):
             return
 
         fields = QgsFields()
-        fields.append(QgsField("estacion_m", QVariant.Double))
-        fields.append(QgsField("azimut_deg", QVariant.Double))
+        for name in ("estacion_m", "azimut_deg", "longitud_m", "ancho_m", "separacion_m"):
+            fields.append(QgsField(name, QVariant.Double))
         layer = QgsMemoryProviderUtils.createMemoryLayer(
             "Transectos de " + self.source.title, fields, Qgis.WkbType.LineString, self.path.crs
         )
         features = []
+        layer.setCustomProperty(self.SERIES_PROPERTY, True)
         first_overlap = None
         for station, start, end in zip(stations, starts, ends):
             feature = QgsFeature(fields)
             feature.setGeometry(ProfilePath.line_geometry((start, end)))
             footprint = feature.geometry()
-            if self.width.value():
-                transect = Transect(start, end, self.width.value(), self.step.value())
+            if width:
+                transect = Transect(start, end, width, step)
                 ring = [QgsPointXY(*point) for point in transect.footprint(scale)]
                 footprint = QgsGeometry.fromPolygonXY([ring + ring[:1]])
             if extent.intersects(footprint):
@@ -504,7 +624,7 @@ class ProfileExplorer(QDockWidget):
             elif self.limit_extent.isChecked():
                 continue
             bearing = np.degrees(np.arctan2(*(end - start))) % 360
-            feature.setAttributes([float(station), float(bearing)])
+            feature.setAttributes([float(station), float(bearing), length, width, spacing])
             features.append(feature)
         if not features:
             self.status.setText("Ningún transecto intersecta la extensión del DEM. La traza sigue activa.")
@@ -527,14 +647,14 @@ class ProfileExplorer(QDockWidget):
 
     def restore_guide(self):
         guide = self.guide
+        if guide is None:
+            return
         layer = QgsProject.instance().mapLayer(self.guide_layer_id) if self.guide_layer_id else None
-        self.guide = self.series_layer_id = self.guide_layer_id = None
-        self.guide_button.hide()
+        self.reset_guide()
         if guide.layer_id:
             feature = layer.getFeature(guide.feature_id) if layer is not None else None
             if feature is None or not feature.isValid():
                 self.status.setText("La traza original ya no está en el proyecto. Elige o dibuja otra.")
-                self.generate_button.setEnabled(self.path is not None)
                 return
             self.lines.setLayer(layer)
             self.use_feature(feature)
@@ -543,6 +663,10 @@ class ProfileExplorer(QDockWidget):
             self.lines.setLayer(layer)
             self.source = guide
             self.update_profile()
+
+    def reset_guide(self):
+        self.guide = self.series_layer_id = self.guide_layer_id = None
+        self.guide_button.hide()
 
     def open_measurement(self):
         self.restore_map_tool()

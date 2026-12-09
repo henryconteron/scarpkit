@@ -105,7 +105,7 @@ class ScarpPlugin:
         if self.canvas.mapTool() is self.map_tool:
             self.cancel_capture()
             self.panel.set_status("Map CRS changed. Draw the transect again.")
-        if self.panel is not None and self.panel.swath is not None:
+        if self.panel is not None and self.panel.swath is not None and self.line_band.numberOfVertices():
             sampling = self.panel.metadata
             transect = Transect(
                 sampling["start"], sampling["end"], sampling["width_m"], sampling["requested_step_m"]
