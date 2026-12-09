@@ -34,9 +34,9 @@ Use **Limpiar perfil** to clear map highlights and the active plot. The **Quitar
 
 Change the interface under **Plugins → scarpkit → Language… / Idioma…**. To place one perpendicular transect from the measurement panel, choose a fault layer and click **Use or pick fault line**. If one feature is already selected, Scarpkit uses it. Otherwise, click the trace on the map.
 
-![Scarpkit in QGIS with transects across the Teton DEM, a swath profile beneath the map, and an orange cursor marking the same sample in both views.](docs/qgis-profile-explorer.png)
+![Scarpkit in QGIS showing the Porotoyacu Fault in Ecuador and a swath elevation profile linked to the map by an orange cursor.](docs/qgis-profile-explorer.png)
 
-*Profile explorer in QGIS. The shaded band spans the minimum and maximum across the swath. The orange marker links the graph to the selected transect in the map.*
+*Profile explorer at the Porotoyacu Fault, Ecuador. The line shows mean elevation across a 300 m swath, the shaded band spans the minimum and maximum elevations, and the orange cursor links the graph to the map.*
 
 The Windows integration test installed the distributed ZIP in a clean profile for each QGIS version, generated five transects on a synthetic DEM and reproduced the 3.00 m separation of one transect from its exported JSON. [Tested workflow](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.0rc3.dev13)
 
