@@ -1,36 +1,40 @@
 # scarpkit
 
+**Fault-scarp morphometry in QGIS and Python**
+
 [![CI](https://github.com/henryconteron/scarpkit/actions/workflows/ci.yml/badge.svg)](https://github.com/henryconteron/scarpkit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/)
 
-**scarpkit** is a QGIS plugin and Python library for fault-scarp morphometry from topographic profiles and digital elevation models (DEMs). It estimates **vertical separation** as the elevation difference between two fitted surfaces at a specified projection center and records the geometry, samples and fit parameters for reproducibility.
+Explore topographic profiles, measure vertical separation between fitted surfaces, and export the geometry, elevation samples and fitting choices needed to reproduce each result.
 
-[Install in QGIS](#install-in-qgis) · [Reproduce the Teton example](#run-the-included-teton-example) · [Field comparisons](#field-comparisons-and-limits) · [Citation](#citation)
+**[Download the QGIS plugin](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev10/scarpkit-qgis-0.2.0rc3.dev10.zip)** · [Installation](#install-in-qgis) · [Python example](#run-the-included-teton-example) · [Field comparisons](#field-comparisons-and-limits) · [Citation](#citation)
 
-![Synthetic scarp profile showing swath elevation bands, two fitted surfaces and the vertical separation at the projection center](docs/scarp_demo.png)
+Pre-release `0.2.0rc3.dev10` verified in QGIS 3.34.15 on Windows.
 
-*Synthetic example. The arrow shows the vertical difference between the two fitted surfaces at the projection center. The shaded bands describe elevation variation across the swath.* [Example script](examples/demo_scarp.py)
+![Teton Range front swath profile. The arrow shows 149.80 m of vertical separation between the fitted surfaces at the projection center.](docs/readme-teton-profile.png)
+
+*Teton Range front, sampled from the PyOSP DEM. The solid fit segments span retained samples and the dashed lines project the fits to a common position. The arrow measures their elevation difference at that position.* [Reproduce the measurement](#run-the-included-teton-example) · [DEM and sampling methods](examples/data/README.md#licking-river-y-teton)
+
+## How it works
+
+1. **Explore the terrain.** Draw a line or select one from a QGIS layer. Inspect a single profile or a topographic swath with mean, minimum and maximum elevations. Move the cursor on the map or in the graph to locate the same sample.
+2. **Lay out and measure transects.** Generate a series along a mapped trace with a specified spacing and length, perpendicular to the local trace or at a fixed grid azimuth. Select a straight transect, fit the upper and lower surfaces, and place or review the projection center.
+3. **Review and reproduce the result.** Check coverage and sensitivity to fitting windows and center location. Compare interpretations, then save the QGIS session or export a measurement as JSON, CSV, PDF and GeoPackage. [Methods and validation limits](#field-comparisons-and-limits)
 
 ## Install in QGIS
 
-**Current pre-release: `0.2.0rc3.dev10`.** Use QGIS 3.x (3.34 or later) with GDAL, NumPy, SciPy and Matplotlib available in the QGIS Python environment. [Download the plugin ZIP](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev10/scarpkit-qgis-0.2.0rc3.dev10.zip) · [Release notes](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.0rc3.dev10)
+Use QGIS 3.x (3.34 or later) with GDAL, NumPy, SciPy and Matplotlib available in the QGIS Python environment. [Release notes](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.0rc3.dev10)
 
-1. In QGIS, open **Plugins → Manage and Install Plugins → Install from ZIP** and select the downloaded ZIP.
-2. Load a local DEM in a projected CRS. Open **Plugins → scarpkit → Explorar perfiles**, select the DEM band and confirm its elevation unit. Draw a line or choose one from a line layer.
-3. Inspect the profile with the map-linked cursor. Set a nonzero width for a swath, or generate a series of transects at fixed spacing and length, oriented perpendicular to the local trace or at a fixed grid azimuth.
-4. Select a straight transect and click **Medir escarpe**. Choose both fitting windows and review the projection center. Export the JSON, CSV, PDF and GeoPackage, or save the session for further interpretation. [Detailed QGIS guide in Spanish](qgis_plugin/README.md)
+1. In QGIS, open **Plugins → Manage and Install Plugins → Install from ZIP** and select `scarpkit-qgis-0.2.0rc3.dev10.zip`.
+2. Load a local DEM in a projected CRS. Open **Plugins → scarpkit → Explorar perfiles**, select a DEM band and confirm its elevation unit.
+3. Draw a line or choose one from a vector layer. To measure a scarp, select a straight transect and click **Medir escarpe**. [Detailed QGIS guide in Spanish](qgis_plugin/README.md)
 
-The distributed ZIP was installed in a clean profile on **QGIS 3.34.15-Prizren for Windows**. The test generated five transects, measured one on a synthetic DEM with 3.00 m of relief, and reproduced the reported separation from the exported JSON.
+![Scarpkit in QGIS with transects across the Teton DEM, a swath profile beneath the map, and an orange cursor marking the same sample in both views.](docs/qgis-profile-explorer.png)
 
-<details>
-<summary>Profile explorer on the Teton DEM</summary>
+*Profile explorer in QGIS. The shaded band spans the minimum and maximum across the swath. The orange marker links the graph to the selected transect in the map.*
 
-![QGIS with transects across the Teton DEM and a synchronized cursor on the swath profile](docs/qgis-profile-explorer.png)
-
-The graph shows the mean elevation and the minimum-to-maximum envelope across the swath at each position. The orange marker identifies the same sample on the map and in the graph. [DEM and reproducibility notes](examples/data/README.md)
-
-</details>
+The Windows integration test installed the distributed ZIP in a clean QGIS profile, generated five transects on a synthetic DEM and reproduced the 3.00 m separation of one transect from its exported JSON. [Tested workflow](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.0rc3.dev10)
 
 ## Run the included Teton example
 
