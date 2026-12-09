@@ -152,6 +152,8 @@ python -m scarpkit swath_profile.csv \
 
 For your own profile, supply a UTF-8 CSV with strictly increasing distances and elevations in the same linear unit.
 
+Add `--figure measurement.pdf` (or `.svg`, `.png`) to write the measurement figure next to the JSON. It shows the sampled elevation and both fitted surfaces with the same review notes as the QGIS export; the swath envelope, azimuth and width belong to `plot_scarp`, which needs the sampled swath. Set `--figure-dpi` for raster output.
+
 The JSON preserves the measured profile, units, fit windows, requested and measured center, fitted lines, excluded distances, sensitivity range, flags, software versions, and hashes of the CSV and the measurement code. Add survey or DEM identifiers, CRS, vertical datum, resolution, station, surface interpretation and acquisition details to the source and notes as appropriate. Convert mixed elevation and distance units before measurement. To compare an external measurement of the same surfaces, add `--reference-vs` and `--reference-source`. An optional `--agreement-tolerance` records agreement against an absolute tolerance chosen for the study. This comparison applies to the supplied reference and preserves all review flags.
 
 ## Reproducing the comparisons

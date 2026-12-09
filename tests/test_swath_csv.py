@@ -1,11 +1,13 @@
 import csv
 import io
+import json
 
 import numpy as np
 import pytest
 from scipy.special import erf
 
 import scarpkit as sk
+from scarpkit.__main__ import main
 
 
 def _swath(with_coverage=True, outlier=True):
@@ -106,3 +108,37 @@ def test_to_csv_rejects_columns_of_different_lengths(tmp_path):
     with pytest.raises(ValueError, match="arreglos 1D de igual longitud"):
         swath.to_csv(tmp_path / "profile.csv")
     assert not (tmp_path / "profile.csv").exists()
+
+
+def test_swath_csv_feeds_the_measurement_cli(tmp_path):
+    swath = _swath()
+    path = swath.to_csv(tmp_path / "swath.csv")
+    figure = tmp_path / "measurement.pdf"
+    out = tmp_path / "measurement.json"
+    main(
+        [
+            str(path),
+            "--upper",
+            "-45",
+            "-15",
+            "--lower",
+            "15",
+            "45",
+            "--unit",
+            "m",
+            "--source",
+            "DEM swath, station 0.5",
+            "--output",
+            str(out),
+            "--figure",
+            str(figure),
+        ]
+    )
+
+    data = json.loads(out.read_text(encoding="utf-8"))
+    expected = sk.measure_scarp(swath.distance, swath.mean, (-45, -15), (15, 45))
+    assert data["profile"]["elevation"] == swath.mean.tolist()
+    assert data["metrics"]["vertical_separation"] == pytest.approx(
+        expected.vertical_separation, abs=1e-12
+    )
+    assert figure.stat().st_size > 0
