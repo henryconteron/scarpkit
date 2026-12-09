@@ -2,7 +2,7 @@
 
 ## Piloto con operadores
 
-Descarga el [ZIP del piloto](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev7/nura_piloto.zip). Contiene scarpkit `0.2.0rc3.dev7`, diez casos codificados, la guía y las plantillas de entrega. Completa las mediciones sin consultar los resultados de diagnóstico de este repositorio. Envía los archivos a la coordinación por el canal privado acordado. [Guía para participantes](GU%C3%8DA.md) · [SHA-256 del ZIP](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev7/nura_piloto.sha256)
+El paquete conserva scarpkit `0.2.0rc3.dev7` para que los operadores utilicen la misma versión durante el piloto. Incluye diez casos codificados, la guía y las plantillas de entrega. Completa las mediciones sin consultar los resultados de diagnóstico de este repositorio. Envía los archivos a la coordinación por el canal privado acordado. [ZIP del piloto](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev14/nura_piloto.zip) · [SHA-256 del ZIP](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev14/nura_piloto.sha256) · [Guía para participantes](GU%C3%8DA.md)
 
 La coordinación conserva la correspondencia de los códigos del piloto con los controles de campo y la usa al cerrar la ronda. [Protocolo y comando de evaluación](PROTOCOL.md#coordinación-del-piloto-con-la-versión-publicada) · [Evaluador](score.py)
 
