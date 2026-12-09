@@ -1,17 +1,16 @@
 """QGIS entry point and map interaction."""
 
 from qgis.core import (
+    Qgis,
     QgsCoordinateTransform,
     QgsCsException,
     QgsGeometry,
     QgsPointXY,
     QgsProject,
-    QgsWkbTypes,
 )
 from qgis.gui import QgsMapToolEmitPoint, QgsRubberBand
 from qgis.PyQt.QtCore import Qt
-from qgis.PyQt.QtGui import QColor
-from qgis.PyQt.QtWidgets import QAction
+from qgis.PyQt.QtGui import QAction, QColor
 
 from .explorer import ProfileExplorer
 from .panel import ScarpPanel
@@ -38,10 +37,10 @@ class ScarpPlugin:
         self.map_tool.canvasClicked.connect(self.map_clicked)
         self.map_tool.deactivated.connect(self.clear_capture)
         self.canvas.destinationCrsChanged.connect(self.map_crs_changed)
-        self.line_band = QgsRubberBand(self.canvas, QgsWkbTypes.LineGeometry)
+        self.line_band = QgsRubberBand(self.canvas, Qgis.GeometryType.Line)
         self.line_band.setColor(QColor("#2d7d83"))
         self.line_band.setWidth(3)
-        self.swath_band = QgsRubberBand(self.canvas, QgsWkbTypes.PolygonGeometry)
+        self.swath_band = QgsRubberBand(self.canvas, Qgis.GeometryType.Polygon)
         self.swath_band.setColor(QColor(45, 125, 131, 60))
         self.swath_band.setStrokeColor(QColor("#2d7d83"))
 
@@ -63,20 +62,20 @@ class ScarpPlugin:
     def show_panel(self):
         if self.panel is None:
             self.panel = ScarpPanel(self)
-            self.iface.addDockWidget(Qt.RightDockWidgetArea, self.panel)
+            self.iface.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.panel)
         self.panel.show()
         self.panel.raise_()
 
     def show_explorer(self):
         if self.explorer is None:
             self.explorer = ProfileExplorer(self)
-            self.iface.addDockWidget(Qt.BottomDockWidgetArea, self.explorer)
+            self.iface.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.explorer)
         self.explorer.show()
         self.explorer.raise_()
 
     def clear_map(self):
-        self.line_band.reset(QgsWkbTypes.LineGeometry)
-        self.swath_band.reset(QgsWkbTypes.PolygonGeometry)
+        self.line_band.reset(Qgis.GeometryType.Line)
+        self.swath_band.reset(Qgis.GeometryType.Polygon)
 
     def draw_transect(self, transect, crs, xy_to_m):
         self.clear_map()
@@ -123,11 +122,11 @@ class ScarpPlugin:
         self.previous_tool = None
 
     def map_clicked(self, point, button):
-        if button == Qt.RightButton:
+        if button == Qt.MouseButton.RightButton:
             self.cancel_capture()
             self.panel.set_status("Transect drawing cancelled.")
             return
-        if button != Qt.LeftButton:
+        if button != Qt.MouseButton.LeftButton:
             return
         self.points.append(point)
         if len(self.points) == 1:

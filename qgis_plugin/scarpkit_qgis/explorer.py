@@ -5,9 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from qgis.core import (
+    Qgis,
     QgsCoordinateReferenceSystem,
     QgsCoordinateTransform,
     QgsCsException,
@@ -19,7 +20,6 @@ from qgis.core import (
     QgsMemoryProviderUtils,
     QgsPointXY,
     QgsProject,
-    QgsWkbTypes,
 )
 from qgis.gui import (
     QgsMapLayerComboBox,
@@ -60,7 +60,7 @@ class ProfileExplorer(QDockWidget):
     def __init__(self, plugin):
         super().__init__("scarpkit · Explorar perfiles", plugin.iface.mainWindow())
         self.setObjectName("ScarpkitProfileExplorer")
-        self.setAllowedAreas(Qt.BottomDockWidgetArea | Qt.TopDockWidgetArea)
+        self.setAllowedAreas(Qt.DockWidgetArea.BottomDockWidgetArea | Qt.DockWidgetArea.TopDockWidgetArea)
         self.plugin = plugin
         self.canvas = plugin.canvas
         self.source = None
@@ -72,16 +72,16 @@ class ProfileExplorer(QDockWidget):
         self.guide_layer_id = None
         self.series_layer_id = None
 
-        self.line_band = QgsRubberBand(self.canvas, QgsWkbTypes.LineGeometry)
+        self.line_band = QgsRubberBand(self.canvas, Qgis.GeometryType.Line)
         self.line_band.setColor(QColor("#047b75"))
         self.line_band.setWidth(3)
-        self.draft_band = QgsRubberBand(self.canvas, QgsWkbTypes.LineGeometry)
+        self.draft_band = QgsRubberBand(self.canvas, Qgis.GeometryType.Line)
         self.draft_band.setColor(QColor("#047b75"))
-        self.draft_band.setLineStyle(Qt.DashLine)
-        self.marker = QgsRubberBand(self.canvas, QgsWkbTypes.PointGeometry)
+        self.draft_band.setLineStyle(Qt.PenStyle.DashLine)
+        self.marker = QgsRubberBand(self.canvas, Qgis.GeometryType.Point)
         self.marker.setColor(QColor("#ec730c"))
         self.marker.setSecondaryStrokeColor(QColor("white"))
-        self.marker.setIcon(QgsRubberBand.ICON_CIRCLE)
+        self.marker.setIcon(QgsRubberBand.IconType.ICON_CIRCLE)
         self.marker.setIconSize(11)
         self.marker.setZValue(self.line_band.zValue() + 1)
 
@@ -97,11 +97,11 @@ class ProfileExplorer(QDockWidget):
         self.setWidget(content)
 
         self.dem = QgsMapLayerComboBox()
-        self.dem.setFilters(QgsMapLayerProxyModel.RasterLayer)
+        self.dem.setFilters(QgsMapLayerProxyModel.Filter.RasterLayer)
         self.dem.setAllowEmptyLayer(True, "Selecciona un DEM")
         self.dem.setLayer(None)
         self.lines = QgsMapLayerComboBox()
-        self.lines.setFilters(QgsMapLayerProxyModel.LineLayer)
+        self.lines.setFilters(QgsMapLayerProxyModel.Filter.LineLayer)
         self.lines.setAllowEmptyLayer(True, "Selecciona una capa")
         self.lines.setLayer(None)
         self.band = QSpinBox()
@@ -298,7 +298,7 @@ class ProfileExplorer(QDockWidget):
 
     def clear_draft(self):
         self.draw_points.clear()
-        self.draft_band.reset(QgsWkbTypes.LineGeometry)
+        self.draft_band.reset(Qgis.GeometryType.Line)
 
     def map_crs_changed(self):
         if self.canvas.mapTool() is self.draw_tool:
@@ -308,10 +308,10 @@ class ProfileExplorer(QDockWidget):
         self.draw_line()
 
     def draw_clicked(self, point, button):
-        if button == Qt.LeftButton:
+        if button == Qt.MouseButton.LeftButton:
             self.draw_points.append(QgsPointXY(point))
             self.draft_band.addPoint(point)
-        if button == Qt.RightButton:
+        if button == Qt.MouseButton.RightButton:
             points = tuple(self.draw_points)
             crs = self.canvas.mapSettings().destinationCrs()
             self.restore_map_tool()
@@ -378,7 +378,7 @@ class ProfileExplorer(QDockWidget):
         self.draw_line()
 
     def draw_line(self):
-        self.line_band.reset(QgsWkbTypes.LineGeometry)
+        self.line_band.reset(Qgis.GeometryType.Line)
         if self.isVisible() and self.path is not None:
             self.line_band.setToGeometry(self.path.geometry, self.path.crs)
 
@@ -418,7 +418,7 @@ class ProfileExplorer(QDockWidget):
             if squared < 0 or not 0 < after < len(self.path.points):
                 self.clear_hover()
                 return
-            on_map = transform.transform(nearest, QgsCoordinateTransform.ReverseTransform)
+            on_map = transform.transform(nearest, Qgis.TransformDirection.Reverse)
         except QgsCsException:
             self.clear_hover()
             return
@@ -454,7 +454,7 @@ class ProfileExplorer(QDockWidget):
 
     def clear_hover(self, *_):
         self.cursor_index = None
-        self.marker.reset(QgsWkbTypes.PointGeometry)
+        self.marker.reset(Qgis.GeometryType.Point)
         if self.cursor_line.get_visible():
             self.cursor_line.set_visible(False)
             self.cursor_point.set_visible(False)
@@ -486,7 +486,7 @@ class ProfileExplorer(QDockWidget):
         fields.append(QgsField("estacion_m", QVariant.Double))
         fields.append(QgsField("azimut_deg", QVariant.Double))
         layer = QgsMemoryProviderUtils.createMemoryLayer(
-            "Transectos de " + self.source.title, fields, QgsWkbTypes.LineString, self.path.crs
+            "Transectos de " + self.source.title, fields, Qgis.WkbType.LineString, self.path.crs
         )
         features = []
         first_overlap = None

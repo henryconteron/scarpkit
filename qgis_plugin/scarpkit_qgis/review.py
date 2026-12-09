@@ -58,12 +58,12 @@ def edit_evidence(parent, evidence, sampling):
         field.setPlaceholderText(hint)
         form.addRow(title, field)
         fields[key] = field
-    buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
     buttons.accepted.connect(dialog.accept)
     buttons.rejected.connect(dialog.reject)
     layout.addWidget(buttons)
     dialog.resize(650, 240)
-    if dialog.exec_() != QDialog.Accepted:
+    if dialog.exec() != QDialog.DialogCode.Accepted:
         return None
     return {key: field.text().strip() for key, field in fields.items() if field.text().strip()}
 
@@ -84,15 +84,15 @@ def compare_interpretations(parent, current, alternatives):
     layout.addWidget(summary)
     table = QTableWidget(len(entries), 4)
     table.setHorizontalHeaderLabels(["Interpretation", "Vs (m)", "Fit SE (m)", "Center (m)"])
-    table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-    table.setEditTriggers(QTableWidget.NoEditTriggers)
+    table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+    table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
     for row, (name, metrics) in enumerate(entries):
         for col, value in enumerate((name, f"{metrics.vertical_separation:.4g}",
                                      f"{metrics.uncertainty:.4g}", f"{metrics.scarp_center:.4g}")):
             table.setItem(row, col, QTableWidgetItem(value))
     layout.addWidget(table)
-    buttons = QDialogButtonBox(QDialogButtonBox.Close)
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
     buttons.rejected.connect(dialog.reject)
     layout.addWidget(buttons)
     dialog.resize(600, 310)
-    dialog.exec_()
+    dialog.exec()

@@ -146,8 +146,8 @@ def verify_long_measurement(explorer, dem):
     explorer.draw_button.click()
     start, end = QgsPointXY(500025.5, 4902974.5), QgsPointXY(502574.5, 4900425.5)
     for point in (start, end):
-        explorer.draw_tool.canvasClicked.emit(point, Qt.LeftButton)
-    explorer.draw_tool.canvasClicked.emit(end, Qt.RightButton)
+        explorer.draw_tool.canvasClicked.emit(point, Qt.MouseButton.LeftButton)
+    explorer.draw_tool.canvasClicked.emit(end, Qt.MouseButton.RightButton)
     assert explorer.measure_button.isEnabled()
     explorer.measure_button.click()
     panel = explorer.plugin.panel
@@ -198,9 +198,9 @@ def verify_explorer(iface, dem):
     explorer_plugin.initGui()
     explorer_plugin.explore_action.trigger()
     explorer = explorer_plugin.explorer
-    window.resizeDocks([explorer], [310], Qt.Vertical)
+    window.resizeDocks([explorer], [310], Qt.Orientation.Vertical)
     QgsApplication.processEvents()
-    assert window.dockWidgetArea(explorer) == Qt.BottomDockWidgetArea
+    assert window.dockWidgetArea(explorer) == Qt.DockWidgetArea.BottomDockWidgetArea
     explorer.dem.setLayer(dem)
     verify_profile_sampling(dem)
     assert explorer.unit.currentData() == "US survey feet"
@@ -210,7 +210,7 @@ def verify_explorer(iface, dem):
     def map_click(x, y):
         point = canvas.getCoordinateTransform().transform(x, y)
         QTest.mouseClick(
-            canvas.viewport(), Qt.LeftButton, Qt.NoModifier,
+            canvas.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
             QPoint(round(point.x()), round(point.y())),
         )
         QgsApplication.processEvents()
@@ -256,13 +256,13 @@ def verify_explorer(iface, dem):
     panel.resample_profile()
     assert panel.profile_key == key and panel.metadata["source"] == explorer.source.title
     panel.draw()
-    explorer_plugin.map_tool.canvasClicked.emit(QgsPointXY(500040, 4900160), Qt.LeftButton)
+    explorer_plugin.map_tool.canvasClicked.emit(QgsPointXY(500040, 4900160), Qt.MouseButton.LeftButton)
     explorer.draw_button.click()
     assert not explorer_plugin.points and canvas.mapTool() is explorer.draw_tool
-    explorer.draw_tool.canvasClicked.emit(QgsPointXY(500040, 4900160), Qt.LeftButton)
+    explorer.draw_tool.canvasClicked.emit(QgsPointXY(500040, 4900160), Qt.MouseButton.LeftButton)
     panel.draw()
     assert not explorer.draw_points and canvas.mapTool() is explorer_plugin.map_tool
-    explorer_plugin.map_tool.canvasClicked.emit(QgsPointXY(500040, 4900160), Qt.LeftButton)
+    explorer_plugin.map_tool.canvasClicked.emit(QgsPointXY(500040, 4900160), Qt.MouseButton.LeftButton)
     canvas.setDestinationCrs(geographic)
     assert not explorer_plugin.points and canvas.mapTool() is not explorer_plugin.map_tool
     canvas.setDestinationCrs(dem.crs())
@@ -295,8 +295,8 @@ def verify_explorer(iface, dem):
 
     explorer.draw_button.click()
     for point in bent:
-        explorer.draw_tool.canvasClicked.emit(QgsPointXY(*point), Qt.LeftButton)
-    explorer.draw_tool.canvasClicked.emit(QgsPointXY(*bent[-1]), Qt.RightButton)
+        explorer.draw_tool.canvasClicked.emit(QgsPointXY(*point), Qt.MouseButton.LeftButton)
+    explorer.draw_tool.canvasClicked.emit(QgsPointXY(*bent[-1]), Qt.MouseButton.RightButton)
     assert len(explorer.path.points) == 3
     explorer.width.setValue(10)
     explorer.width.editingFinished.emit()
@@ -348,8 +348,8 @@ def verify_explorer(iface, dem):
     verify_long_measurement(explorer, dem)
     explorer.draw_button.click()
     for x in (499880, 500080):
-        explorer.draw_tool.canvasClicked.emit(QgsPointXY(x, 4900100), Qt.LeftButton)
-    explorer.draw_tool.canvasClicked.emit(QgsPointXY(500080, 4900100), Qt.RightButton)
+        explorer.draw_tool.canvasClicked.emit(QgsPointXY(x, 4900100), Qt.MouseButton.LeftButton)
+    explorer.draw_tool.canvasClicked.emit(QgsPointXY(500080, 4900100), Qt.MouseButton.RightButton)
     explorer.orientation.setCurrentIndex(0)
     explorer.spacing.setValue(50)
     explorer.limit_extent.setChecked(True)
@@ -403,14 +403,14 @@ def run(work):
     verify_explorer(iface, dem)
     plugin.show_panel()
     panel = plugin.panel
-    main_window.resizeDocks([panel], [620], Qt.Horizontal)
+    main_window.resizeDocks([panel], [620], Qt.Orientation.Horizontal)
     panel.dem.setLayer(dem)
     assert panel.elevation_unit.currentText() == "US survey feet", panel.status.text()
     panel.width.setValue(12)
     panel.draw()
     assert canvas.mapTool() is plugin.map_tool
-    plugin.map_tool.canvasClicked.emit(QgsPointXY(500040, 4900100), Qt.LeftButton)
-    plugin.map_tool.canvasClicked.emit(QgsPointXY(500160, 4900100), Qt.LeftButton)
+    plugin.map_tool.canvasClicked.emit(QgsPointXY(500040, 4900100), Qt.MouseButton.LeftButton)
+    plugin.map_tool.canvasClicked.emit(QgsPointXY(500160, 4900100), Qt.MouseButton.LeftButton)
     assert panel.swath is not None, panel.status.text()
     drag(panel, -50, -20)
     drag(panel, 20, 50)

@@ -3,7 +3,7 @@
 import json
 
 import numpy as np
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from matplotlib.widgets import SpanSelector
 from qgis.core import QgsCsException, QgsMapLayerProxyModel, QgsPointXY, QgsProject
@@ -65,7 +65,7 @@ class ScarpPanel(QDockWidget):
         content = QWidget()
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(content)
         self.setWidget(scroll)
         layout = QVBoxLayout(content)
@@ -85,7 +85,7 @@ class ScarpPanel(QDockWidget):
         layout.addLayout(form)
 
         self.dem = QgsMapLayerComboBox()
-        self.dem.setFilters(QgsMapLayerProxyModel.RasterLayer)
+        self.dem.setFilters(QgsMapLayerProxyModel.Filter.RasterLayer)
         self.dem.setAllowEmptyLayer(True, "Select a DEM")
         self.dem.setLayer(None)
         self.band = QSpinBox()
@@ -119,7 +119,7 @@ class ScarpPanel(QDockWidget):
         layout.addLayout(draw_row)
 
         self.fault = QgsMapLayerComboBox()
-        self.fault.setFilters(QgsMapLayerProxyModel.LineLayer)
+        self.fault.setFilters(QgsMapLayerProxyModel.Filter.LineLayer)
         self.fault.setAllowEmptyLayer(True, "Optional fault layer")
         self.fault.setLayer(None)
         self.fault.layerChanged.connect(self.fault_changed)
@@ -689,8 +689,8 @@ class ScarpPanel(QDockWidget):
             raise ValueError("Duplicate profile identifiers in session.")
         if confirm and self.profiles and QMessageBox.question(
             self, "Open session", "Replace the profiles currently in this panel?",
-            QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel,
-        ) != QMessageBox.Yes:
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Cancel,
+        ) != QMessageBox.StandardButton.Yes:
             return
         self.profiles = profiles
         self.restore_profile(active)

@@ -1,10 +1,10 @@
 # scarpkit para QGIS
 
-Complemento de escritorio para obtener un perfil transversal a partir de un DEM y medir separación vertical, altura y pendiente. Está pensado para QGIS 3.x desde 3.34, con NumPy, SciPy, Matplotlib y GDAL en el Python de QGIS. La prueba de integración usa QGIS 3.34.15 para Windows.
+Complemento de escritorio para obtener perfiles a partir de un DEM y medir separación vertical, altura y pendiente. Requiere QGIS 3.34 o posterior, con NumPy, SciPy, Matplotlib y GDAL en el Python de QGIS. Se probó en Windows con QGIS 3.34.15 (Qt 5) y QGIS 4.4.0 (Qt 6).
 
 ## Instalación y medición
 
-1. Descarga el ZIP de scarpkit desde GitHub. Si trabajas desde el código fuente, ejecuta `python qgis_plugin/build_zip.py` para crear `dist/scarpkit_qgis.zip`. [Descargar scarpkit para QGIS](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev10/scarpkit-qgis-0.2.0rc3.dev10.zip)
+1. Descarga el ZIP de scarpkit desde GitHub. Si trabajas desde el código fuente, ejecuta `python qgis_plugin/build_zip.py` para crear `dist/scarpkit_qgis.zip`. [Descargar scarpkit para QGIS](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev11/scarpkit-qgis-0.2.0rc3.dev11.zip)
 2. En QGIS abre **Complementos → Administrar e instalar complementos → Instalar desde ZIP** y selecciona ese archivo. Abre **Complementos → scarpkit**.
 3. Añade un GeoTIFF con CRS proyectado. En el panel elige el DEM y confirma la unidad de elevación según la fuente. El programa convierte distancias y elevaciones a metros. **Width** es el ancho total de la franja. Con ancho cero se muestrea una línea. **Step** es el espaciado máximo en ambos ejes.
 4. Pulsa **Draw transect** y marca los dos extremos en el mapa. El primero corresponde a las distancias negativas del perfil. Para una sección perpendicular a una falla, selecciona una entidad lineal en QGIS, indica **Fault layer**, **Station (%)** y **Length (m)** y pulsa **Use selected line**. La estación se mide desde el inicio de la línea.

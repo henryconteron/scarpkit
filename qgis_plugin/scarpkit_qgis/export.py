@@ -199,5 +199,5 @@ def write_transect(path, crs, metadata, record):
     result = QgsVectorFileWriter.writeAsVectorFormatV3(
         layer, str(path), QgsProject.instance().transformContext(), options
     )
-    if result[0] != QgsVectorFileWriter.NoError:
+    if result[0] != QgsVectorFileWriter.WriterError.NoError:
         raise ValueError(f"Could not write GeoPackage. {result[1]}")
