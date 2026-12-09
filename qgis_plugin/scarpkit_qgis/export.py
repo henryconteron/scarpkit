@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import numpy as np
 from matplotlib.figure import Figure
 from qgis.core import (
     QgsFeature,
@@ -55,25 +54,8 @@ def export_measurement(
     with TemporaryDirectory(prefix=".scarpkit-", dir=parent) as temp:
         work = Path(temp)
         csv = work / "profile.csv"
-        np.savetxt(
-            csv,
-            np.column_stack(
-                (
-                    swath.distance,
-                    swath.mean,
-                    swath.median,
-                    swath.std,
-                    swath.min,
-                    swath.max,
-                    swath.valid_sample_counts,
-                    np.full(swath.distance.shape, swath.requested_samples_per_position),
-                )
-            ),
-            delimiter=",",
-            header="distance,elevation,median,std,min,max,valid_samples,requested_samples",
-            comments="",
-            fmt="%.17g",
-        )
+        with csv.open("w", encoding="utf-8", newline="\n") as handle:
+            handle.write(sk.swath_csv_text(swath))
         record["input_csv"] = {
             "name": csv.name,
             "sha256": hashlib.sha256(csv.read_bytes()).hexdigest(),

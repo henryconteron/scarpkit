@@ -135,6 +135,17 @@ sk.plot_scarp(
     title="Fault Scarp Morphometric Profile",
     save_path="scarp_profile.pdf",
 )
+
+# 4. Keep the sampled profile for the command line, QGIS or a repository
+swath.to_csv("swath_profile.csv")
+```
+
+`SwathProfile.to_csv` writes `distance`, `elevation`, `median`, `std`, `min`, `max` and, when the swath kept its coverage counts, `valid_samples` and `requested_samples`. The `elevation` column holds the swath mean, so the file measures straight away:
+
+```bash
+python -m scarpkit swath_profile.csv \
+  --upper -65 -20 --lower 20 65 --unit m --source "Teton DEM swath, station 0.5" \
+  --output measurement.json --figure measurement.pdf
 ```
 
 ## Measuring a CSV and sharing the result
