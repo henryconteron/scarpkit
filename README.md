@@ -148,4 +148,4 @@ Python DEM extraction uses horizontal CRS units for distance, width and output e
 
 ## Citation
 
-Cite Henry Patricio Conteron Moreta, *scarpkit*, with the version or commit used in your study and the citation for each input dataset. [v0.2.0rc3.dev12 archive](https://doi.org/10.5281/zenodo.24992777) · [All versions on Zenodo](https://doi.org/10.5281/zenodo.24762172) · [v0.1.0 archive](https://doi.org/10.5281/zenodo.24762173)
+Cite Henry Patricio Conteron Moreta, *scarpkit*, with the version or commit used in your study and the citation for each input dataset. [v0.2.0rc3.dev13 archive](https://doi.org/10.5281/zenodo.24992923) · [All versions on Zenodo](https://doi.org/10.5281/zenodo.24762172) · [v0.1.0 archive](https://doi.org/10.5281/zenodo.24762173)
