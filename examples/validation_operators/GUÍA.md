@@ -2,6 +2,8 @@
 
 Queremos medir cuánto varía la separación vertical cuando distintas personas interpretan el mismo perfil. Usa el código que te asignó la coordinación. Completa los casos en el orden del registro y termina la ronda antes de consultar resultados publicados o conversar sobre las mediciones con otro participante.
 
+[Descargar ZIP del piloto de Nura](https://raw.githubusercontent.com/henryconteron/scarpkit/main/examples/validation_operators/pilot/nura_piloto.zip) · [SHA-256 del ZIP](https://raw.githubusercontent.com/henryconteron/scarpkit/main/examples/validation_operators/pilot/nura_piloto.sha256)
+
 1. Descomprime el paquete en una carpeta local. Instala `scarpkit_qgis.zip` en **Complementos → Administrar e instalar complementos → Instalar desde ZIP** y abre **Complementos → scarpkit**. El piloto se comprobó en QGIS 3.34.15 para Windows. Anota en `sesion.txt` tu versión de QGIS, sistema operativo, experiencia y tiempo de instalación. Si la instalación falla, registra el mensaje y avisa a la coordinación.
 2. Para cada caso añade `superficie.tif` y `guia.gpkg` desde su carpeta. Selecciona la única entidad de la guía en la tabla de atributos. Puedes cambiar la simbología y ampliar el mapa para examinar el relieve. Retira del proyecto las capas del caso anterior para evitar confundir archivos con el mismo nombre.
 3. En scarpkit elige ese DEM, banda 1, **metres** y la guía en **Fault layer**. Fija **Station (%)** en 50, **Length (m)** en 16, **Width** en 0,5 y **Step** en 0,1. Pulsa **Use selected line**.

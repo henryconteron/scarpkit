@@ -49,10 +49,10 @@ The figures below were exported from the installed plugin using the Porotoyacu D
 
 | PDF | Contents |
 | --- | --- |
-| [Scarp measurement](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev14/Porotoyacu-escarpe.pdf) | Fitting windows, projected surfaces and 34.05 ± 1.96 m of vertical separation (one conditional standard error). |
-| [Topographic swath](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev14/Porotoyacu-swath.pdf) | Mean elevation, minimum–maximum band and sample coverage for a 300 m swath. |
-| [Three transects with location map](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev14/Porotoyacu-tres-transectos.pdf) | T02, T05 and T08 on identical axes in a 177 mm plate at 1:9,000 horizontal scale and 3× vertical exaggeration. |
-| [Three transects on separate pages](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev14/Porotoyacu-transectos-por-pagina.pdf) | Shared axes at 1:5,000 horizontal scale and 5× vertical exaggeration. |
+| [Scarp measurement](docs/porotoyacu/Porotoyacu-escarpe.pdf) | Fitting windows, projected surfaces and 34.05 ± 1.96 m of vertical separation (one conditional standard error). |
+| [Topographic swath](docs/porotoyacu/Porotoyacu-swath.pdf) | Mean elevation, minimum–maximum band and sample coverage for a 300 m swath. |
+| [Three transects with location map](docs/porotoyacu/Porotoyacu-tres-transectos.pdf) | T02, T05 and T08 on identical axes in a 177 mm plate at 1:9,000 horizontal scale and 3× vertical exaggeration. |
+| [Three transects on separate pages](docs/porotoyacu/Porotoyacu-transectos-por-pagina.pdf) | Shared axes at 1:5,000 horizontal scale and 5× vertical exaggeration. |
 
 ## Run the included Teton example
 
@@ -154,7 +154,7 @@ See the [release audit](docs/release-audit.md) for the software checks, data cor
 
 Thirteen of 30 preselected Lost River transects supported the full DEM comparison. Agreement varied by sector. Reconstructing the fits on 22 archived curves with recovered windows yielded a mean absolute difference of 0.0029 m. That calculation used the published curves and fit geometry. [Wyoming methods and results](examples/validation_wyoming/README.md) · [Lost River methods and results](examples/validation_lost_river_catalogue/README.md)
 
-The Nura benchmarks compare the original photogrammetric DSM with local field controls in two spatially separated cohorts. The separate operator pilot uses ten coded transects and a versioned participant package. The Asal benchmark reconstructs scan lines from a published map and checks the original DEM against archived scarp elevations withheld from the reconstruction. [Nura methods](examples/validation_operators/README.md) · [Nura participant package](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev14/nura_piloto.zip) · [Package SHA-256](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev14/nura_piloto.sha256) · [Asal methods](examples/validation_asal/README.md)
+The Nura benchmarks compare the original photogrammetric DSM with local field controls in two spatially separated cohorts. The separate operator pilot uses ten coded transects and a versioned participant package. The Asal benchmark reconstructs scan lines from a published map and checks the original DEM against archived scarp elevations withheld from the reconstruction. [Nura methods](examples/validation_operators/README.md) · [Nura participant guide and downloads](examples/validation_operators/GU%C3%8DA.md) · [Asal methods](examples/validation_asal/README.md)
 
 The fit SE assumes independent residuals and fixed choices of samples, windows and center. Interpolated neighbors can share DEM cells. The report gives the range of separations obtained by moving the center anywhere between the windows with both lines fixed. The fitting-window check moves each window independently by one sample step by default. Set `window_shift` in Python, `--window-shift` on the command line or **Window shift (m)** in QGIS to use a distance appropriate to the study. These ranges describe geometric sensitivity. For a new site, record acquisition accuracy, units, datum and independent checks appropriate to the size of the offset. Field comparisons above evaluate vertical separation. Validation of tangent height and peak slope in the field remains open.
 

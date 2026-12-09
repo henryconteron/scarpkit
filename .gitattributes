@@ -5,3 +5,4 @@ src/scarpkit/morphometry.py -text diff whitespace=trailing-space,cr-at-eol
 # Preserve the original archived survey files byte for byte.
 examples/data/lost_river/*.xyz -text diff
 examples/data/lost_river/*.mat binary
+examples/validation_operators/pilot/nura_piloto.sha256 -text whitespace=trailing-space,cr-at-eol
