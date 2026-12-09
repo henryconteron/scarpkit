@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "Cite the archived version of Scarpkit used in your study."
+title: Scarpkit
+type: software
+authors:
+  - family-names: Conteron Moreta
+    given-names: Henry Patricio
+repository-code: "https://github.com/henryconteron/scarpkit"
+license: MIT
