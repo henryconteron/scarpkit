@@ -31,15 +31,15 @@ class ProfileReview:
     notes: str = ""
 
 
-def edit_evidence(parent, evidence, sampling):
+def edit_evidence(parent, evidence, sampling, *, text):
     dialog = QDialog(parent)
-    dialog.setWindowTitle("Measurement evidence")
+    dialog.setWindowTitle(text("Measurement evidence"))
     layout = QVBoxLayout(dialog)
     pixel_x, pixel_y = sampling["pixel_size_m"]
-    label = QLabel(
-        f"Raster cells: {pixel_x:.4g} × {pixel_y:.4g} m. "
-        f"Requested profile step: {sampling['requested_step_m']:.4g} m."
-    )
+    label = QLabel(text(
+        "Raster cells: {x:.4g} × {y:.4g} m. Requested profile step: {step:.4g} m.",
+        x=pixel_x, y=pixel_y, step=sampling["requested_step_m"],
+    ))
     label.setWordWrap(True)
     layout.addWidget(label)
     form = QFormLayout()
@@ -55,10 +55,12 @@ def edit_evidence(parent, evidence, sampling):
     ):
         field = QLineEdit(evidence.get(key, ""))
         field.setObjectName(key)
-        field.setPlaceholderText(hint)
-        form.addRow(title, field)
+        field.setPlaceholderText(text(hint))
+        form.addRow(text(title), field)
         fields[key] = field
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+    buttons.button(QDialogButtonBox.StandardButton.Save).setText(text("Save"))
+    buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(text("Cancel"))
     buttons.accepted.connect(dialog.accept)
     buttons.rejected.connect(dialog.reject)
     layout.addWidget(buttons)
@@ -68,22 +70,22 @@ def edit_evidence(parent, evidence, sampling):
     return {key: field.text().strip() for key, field in fields.items() if field.text().strip()}
 
 
-def compare_interpretations(parent, current, alternatives):
+def compare_interpretations(parent, current, alternatives, *, text):
     dialog = QDialog(parent)
-    dialog.setWindowTitle("Interpretations on this profile")
+    dialog.setWindowTitle(text("Interpretations on this profile"))
     layout = QVBoxLayout(dialog)
-    entries = [("Current", current)] if current is not None else []
+    entries = [(text("Current"), current)] if current is not None else []
     entries.extend((alternative.name, alternative.metrics) for alternative in alternatives)
     separations = [metrics.vertical_separation for _, metrics in entries]
     span = max(separations) - min(separations)
-    summary = QLabel(
-        f"Observed Vs range: {min(separations):.4g}–{max(separations):.4g} m "
-        f"(span {span:.4g} m)."
-    )
+    summary = QLabel(text(
+        "Observed Vs range: {low:.4g}–{high:.4g} m (span {span:.4g} m).",
+        low=min(separations), high=max(separations), span=span,
+    ))
     summary.setWordWrap(True)
     layout.addWidget(summary)
     table = QTableWidget(len(entries), 4)
-    table.setHorizontalHeaderLabels(["Interpretation", "Vs (m)", "Fit SE (m)", "Center (m)"])
+    table.setHorizontalHeaderLabels(list(map(text, ("Interpretation", "Vs (m)", "Fit SE (m)", "Center (m)"))))
     table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
     table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
     for row, (name, metrics) in enumerate(entries):
@@ -92,6 +94,7 @@ def compare_interpretations(parent, current, alternatives):
             table.setItem(row, col, QTableWidgetItem(value))
     layout.addWidget(table)
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+    buttons.button(QDialogButtonBox.StandardButton.Close).setText(text("Close"))
     buttons.rejected.connect(dialog.reject)
     layout.addWidget(buttons)
     dialog.resize(600, 310)

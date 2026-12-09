@@ -4,15 +4,19 @@ from qgis.core import (
     Qgis,
     QgsCoordinateTransform,
     QgsCsException,
+    QgsFeature,
     QgsGeometry,
     QgsPointXY,
     QgsProject,
+    QgsSettings,
 )
-from qgis.gui import QgsMapToolEmitPoint, QgsRubberBand
-from qgis.PyQt.QtCore import Qt
+from qgis.gui import QgsMapToolEmitPoint, QgsMapToolIdentifyFeature, QgsRubberBand
+from qgis.PyQt.QtCore import QLocale, Qt
 from qgis.PyQt.QtGui import QAction, QColor
+from qgis.PyQt.QtWidgets import QInputDialog
 
 from .explorer import ProfileExplorer
+from .language import translate
 from .panel import ScarpPanel
 from .raster import Transect, raster_info
 
@@ -25,17 +29,24 @@ class ScarpPlugin:
         self.points = []
         self.panel = None
         self.explorer = None
+        suggestion = QLocale.system().name().split("_")[0]
+        self.set_language(QgsSettings().value("scarpkit/language", suggestion), persist=False)
 
     def initGui(self):
-        self.action = QAction("scarpkit", self.iface.mainWindow())
+        self.action = QAction(self.text("Measure scarp"), self.iface.mainWindow())
         self.action.triggered.connect(self.show_panel)
         self.iface.addPluginToMenu("scarpkit", self.action)
-        self.explore_action = QAction("Explorar perfiles", self.iface.mainWindow())
+        self.explore_action = QAction(self.text("Explorar perfiles"), self.iface.mainWindow())
         self.explore_action.triggered.connect(self.show_explorer)
         self.iface.addPluginToMenu("scarpkit", self.explore_action)
+        self.language_action = QAction(self.text("Language…"), self.iface.mainWindow())
+        self.language_action.triggered.connect(self.choose_language)
+        self.iface.addPluginToMenu("scarpkit", self.language_action)
         self.map_tool = QgsMapToolEmitPoint(self.canvas)
         self.map_tool.canvasClicked.connect(self.map_clicked)
         self.map_tool.deactivated.connect(self.clear_capture)
+        self.fault_tool = QgsMapToolIdentifyFeature(self.canvas)
+        self.fault_tool.featureIdentified[QgsFeature].connect(self.fault_identified)
         self.canvas.destinationCrsChanged.connect(self.map_crs_changed)
         self.line_band = QgsRubberBand(self.canvas, Qgis.GeometryType.Line)
         self.line_band.setColor(QColor("#2d7d83"))
@@ -56,8 +67,34 @@ class ScarpPlugin:
             self.panel.deleteLater()
         self.iface.removePluginMenu("scarpkit", self.action)
         self.iface.removePluginMenu("scarpkit", self.explore_action)
+        self.iface.removePluginMenu("scarpkit", self.language_action)
         for band in (self.line_band, self.swath_band):
             self.canvas.scene().removeItem(band)
+
+    def text(self, source, /, **values):
+        return translate(self.language, source, **values)
+
+    def set_language(self, language, *, persist=True):
+        self.language = "es" if language == "es" else "en"
+        if persist:
+            QgsSettings().setValue("scarpkit/language", self.language)
+        if hasattr(self, "language_action"):
+            self.action.setText(self.text("Measure scarp"))
+            self.explore_action.setText(self.text("Explorar perfiles"))
+            self.language_action.setText(self.text("Language…"))
+        for dock in (self.panel, self.explorer):
+            if dock is not None:
+                dock.retranslate()
+
+    def choose_language(self):
+        languages = {"Español": "es", "English": "en"}
+        selected = 0 if self.language == "es" else 1
+        label, accepted = QInputDialog.getItem(
+            self.iface.mainWindow(), "Idioma / Language", "Idioma / Language",
+            list(languages), selected, False,
+        )
+        if accepted:
+            self.set_language(languages[label])
 
     def show_panel(self):
         if self.panel is None:
@@ -88,21 +125,33 @@ class ScarpPlugin:
             )
 
     def start_capture(self):
-        if self.explorer is not None:
-            self.explorer.restore_map_tool()
-        if self.canvas.mapTool() is not self.map_tool:
-            self.previous_tool = self.canvas.mapTool()
-        self.clear_capture()
-        self.canvas.setMapTool(self.map_tool)
+        self.activate_capture(self.map_tool)
         self.panel.set_status(
             "Click the first and second endpoints on the map. Right-click to cancel."
         )
+
+    def start_fault_pick(self, layer):
+        self.fault_tool.setLayer(layer)
+        self.activate_capture(self.fault_tool)
+        self.panel.set_status("Click a fault line on the map to generate its perpendicular profile.")
+
+    def fault_identified(self, feature):
+        self.cancel_capture()
+        self.panel.use_fault(feature)
+
+    def activate_capture(self, tool):
+        if self.explorer is not None:
+            self.explorer.restore_map_tool()
+        if self.canvas.mapTool() not in (self.map_tool, self.fault_tool):
+            self.previous_tool = self.canvas.mapTool()
+        self.clear_capture()
+        self.canvas.setMapTool(tool)
 
     def clear_capture(self):
         self.points.clear()
 
     def map_crs_changed(self):
-        if self.canvas.mapTool() is self.map_tool:
+        if self.canvas.mapTool() in (self.map_tool, self.fault_tool):
             self.cancel_capture()
             self.panel.set_status("Map CRS changed. Draw the transect again.")
         if self.panel is not None and self.panel.swath is not None and self.line_band.numberOfVertices():
@@ -113,9 +162,10 @@ class ScarpPlugin:
             self.draw_transect(transect, self.panel.crs, sampling["horizontal_unit_to_m"])
 
     def cancel_capture(self):
-        if self.canvas.mapTool() is self.map_tool:
+        tool = self.canvas.mapTool()
+        if tool in (self.map_tool, self.fault_tool):
             if self.previous_tool is None:
-                self.canvas.unsetMapTool(self.map_tool)
+                self.canvas.unsetMapTool(tool)
             else:
                 self.canvas.setMapTool(self.previous_tool)
         self.clear_capture()
@@ -147,20 +197,19 @@ class ScarpPlugin:
             start, end = [transform.transform(p) for p in points]
         except (QgsCsException, RuntimeError) as exc:
             self.panel.set_status(
-                f"Coordinate transformation failed. {exc}", error=True
+                "Coordinate transformation failed. {detail}", detail=exc, error=True
             )
             return
         self.panel.load_profile(
             (start.x(), start.y()), (end.x(), end.y()), {"placement": "map endpoints"}
         )
 
-    def from_fault_station(self):
+    def from_fault_station(self, feature):
         layer = self.panel.fault.currentLayer()
-        if layer is None or layer.selectedFeatureCount() != 1:
-            raise ValueError("Select exactly one line feature in the fault layer.")
+        if layer is None or not feature.isValid():
+            raise ValueError("Choose a valid fault line.")
         raster = self.panel.dem.currentLayer()
         _, xy_to_m, crs = raster_info(raster)
-        feature = next(layer.getSelectedFeatures())
         line = feature.geometry()
         if line.isEmpty():
             raise ValueError("The selected fault trace is empty.")

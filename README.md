@@ -8,9 +8,9 @@
 
 Explore topographic profiles, measure vertical separation between fitted surfaces, and export the geometry, elevation samples and fitting choices needed to reproduce each result.
 
-**[Download the QGIS plugin](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev12/scarpkit-qgis-0.2.0rc3.dev12.zip)** · [Installation](#install-in-qgis) · [Python example](#run-the-included-teton-example) · [Field comparisons](#field-comparisons-and-limits) · [Citation](#citation)
+**[Download the QGIS plugin](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev13/scarpkit-qgis-0.2.0rc3.dev13.zip)** · [Installation](#install-in-qgis) · [Python example](#run-the-included-teton-example) · [Field comparisons](#field-comparisons-and-limits) · [Citation](#citation)
 
-Pre-release `0.2.0rc3.dev12` verified in QGIS 3.34.15 and 4.4.0 on Windows.
+Pre-release `0.2.0rc3.dev13` verified in QGIS 3.34.15 and 4.4.0 on Windows.
 
 ![Teton Range front swath profile. The arrow shows 149.80 m of vertical separation between the fitted surfaces at the projection center.](docs/readme-teton-profile.png)
 
@@ -24,26 +24,28 @@ Pre-release `0.2.0rc3.dev12` verified in QGIS 3.34.15 and 4.4.0 on Windows.
 
 ## Install in QGIS
 
-Use QGIS 3.34 or later with GDAL, NumPy, SciPy and Matplotlib available in the QGIS Python environment. [Release notes](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.0rc3.dev12)
+Use QGIS 3.34 or later with GDAL, NumPy, SciPy and Matplotlib available in the QGIS Python environment. [Release notes](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.0rc3.dev13)
 
-1. In QGIS, open **Plugins → Manage and Install Plugins → Install from ZIP** and select `scarpkit-qgis-0.2.0rc3.dev12.zip`.
+1. In QGIS, open **Plugins → Manage and Install Plugins → Install from ZIP** and select `scarpkit-qgis-0.2.0rc3.dev13.zip`.
 2. Load a local DEM in a projected CRS. Open **Plugins → scarpkit → Explorar perfiles**, select a DEM band and confirm its elevation unit.
 3. Draw a line or choose one from a vector layer. To measure a scarp, select a straight transect and click **Medir escarpe**. [Detailed QGIS guide in Spanish](qgis_plugin/README.md)
 
 Use **Limpiar perfil** to clear map highlights and the active plot. The **Quitar…** menu removes an individual generated transect or an entire temporary series.
 
+Change the interface under **Plugins → scarpkit → Language… / Idioma…**. To place one perpendicular transect from the measurement panel, choose a fault layer and click **Use or pick fault line**. If one feature is already selected, Scarpkit uses it. Otherwise, click the trace on the map.
+
 ![Scarpkit in QGIS with transects across the Teton DEM, a swath profile beneath the map, and an orange cursor marking the same sample in both views.](docs/qgis-profile-explorer.png)
 
 *Profile explorer in QGIS. The shaded band spans the minimum and maximum across the swath. The orange marker links the graph to the selected transect in the map.*
 
-The Windows integration test installed the distributed ZIP in a clean profile for each QGIS version, generated five transects on a synthetic DEM and reproduced the 3.00 m separation of one transect from its exported JSON. [Tested workflow](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.0rc3.dev12)
+The Windows integration test installed the distributed ZIP in a clean profile for each QGIS version, generated five transects on a synthetic DEM and reproduced the 3.00 m separation of one transect from its exported JSON. [Tested workflow](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.0rc3.dev13)
 
 ## Run the included Teton example
 
 Install from the tagged source and measure the included CSV. Run these commands from a terminal with Python and Git.
 
 ```bash
-git clone --branch v0.2.0rc3.dev12 https://github.com/henryconteron/scarpkit.git
+git clone --branch v0.2.0rc3.dev13 https://github.com/henryconteron/scarpkit.git
 cd scarpkit
 python -m pip install .
 python -m scarpkit docs/benchmark_teton.csv --distance-column distance_m --elevation-column scarpkit_mean_m --upper -1050 -700 --lower 500 1800 --unit m --source "PyOSP Teton DEM clip, station 0.5" --output measurement_teton.json

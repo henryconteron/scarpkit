@@ -204,6 +204,7 @@ def verify_explorer(iface, dem):
     project.addMapLayer(guides)
     canvas.setLayers([guides, dem])
     explorer_plugin = classFactory(iface)
+    explorer_plugin.set_language("es", persist=False)
     explorer_plugin.initGui()
     explorer_plugin.explore_action.trigger()
     explorer = explorer_plugin.explorer
@@ -410,6 +411,67 @@ def verify_explorer(iface, dem):
     print("Explorer: selection, edits, rollback, DEM switch, cursor, closed traces, tiled swaths and series verified.")
 
 
+def verify_fault_pick(plugin, dem):
+    canvas = plugin.canvas
+    project = QgsProject.instance()
+    layer = QgsVectorLayer(f"LineString?crs={dem.crs().authid()}", "Fault trace", "memory")
+    feature = QgsFeature()
+    feature.setGeometry(QgsGeometry.fromWkt("LINESTRING(500100 4900040,500100 4900160)"))
+    ok, added = layer.dataProvider().addFeatures([feature])
+    assert ok
+    layer.updateExtents()
+    project.addMapLayer(layer)
+    canvas.setLayers([layer, dem])
+    canvas.setExtent(dem.extent())
+    plugin.show_panel()
+    plugin.show_explorer()
+    panel, explorer = plugin.panel, plugin.explorer
+    panel.dem.setLayer(dem)
+    panel.fault.setLayer(layer)
+    panel.length.setValue(120)
+    panel.step.setValue(1)
+    explorer.dem.setLayer(dem)
+    explorer.lines.setLayer(layer)
+    explorer.use_feature(added[0])
+    assert layer.selectedFeatureCount() == 0
+    plugin.set_language("es", persist=False)
+    assert panel.dem.currentLayer() is dem and panel.elevation_unit.currentData() == "US survey feet"
+    assert panel.fault.currentLayer() is layer and explorer.lines.currentLayer() is layer
+    assert panel.export.text() == "Exportar medición"
+    assert plugin.explore_action.text() == "Explorar perfiles"
+    panel.use_fault()
+    assert canvas.mapTool() is plugin.fault_tool and "Haz clic en la traza" in panel.status.text()
+    QgsApplication.processEvents()
+    point = canvas.getCoordinateTransform().transform(500100, 4900100)
+    QTest.mouseClick(canvas.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     QPoint(round(point.x()), round(point.y())))
+    QgsApplication.processEvents()
+    assert panel.swath is not None and canvas.mapTool() is not plugin.fault_tool
+    assert panel.metadata["placement"] == "normal to fault at station"
+    assert panel.metadata["fault_feature_id"] == added[0].id()
+    assert panel.metadata["station_chainage_m"] == 60
+    assert layer.selectedFeatureCount() == 0 and panel.ax.get_ylabel() == "Elevación (m)"
+    drag(panel, -50, -20)
+    drag(panel, 20, 50)
+    assert panel.metrics is not None, panel.status.text()
+    samples = panel.swath
+    windows = dict(panel.windows)
+    explorer_samples = explorer.swath
+    with patch.object(QInputDialog, "getItem", return_value=("English", True)):
+        plugin.language_action.trigger()
+    assert plugin.explore_action.text() == "Explore profiles" and panel.export.text() == "Export measurement"
+    assert panel.swath is samples and panel.windows == windows and panel.export.isEnabled()
+    assert panel.elevation_unit.currentData() == "US survey feet" and explorer.swath is explorer_samples
+    assert panel.ax.get_ylabel() == explorer.ax.get_ylabel() == "Elevation (m)"
+    layer.selectByIds([added[0].id()])
+    panel.use_fault()
+    assert panel.metadata["fault_feature_id"] == added[0].id() and canvas.mapTool() is not plugin.fault_tool
+    explorer.close()
+    canvas.setLayers([dem])
+    project.removeMapLayer(layer.id())
+    print("Fault pick and language switch preserve the DEM, swaths and fitting windows.")
+
+
 def run(work):
     root = Path(__file__).resolve().parents[1]
     with ZipFile(root / "dist/scarpkit_qgis.zip") as archive:
@@ -440,10 +502,17 @@ def run(work):
         removePluginMenu=lambda name, action: None,
     )
     plugin = classFactory(iface)
+    plugin.set_language("en", persist=False)
     plugin.initGui()
     main_window.resize(1450, 910)
     main_window.show()
     verify_explorer(iface, dem)
+    verify_fault_pick(plugin, dem)
+    plugin.unload()
+    QgsApplication.processEvents()
+    plugin = classFactory(iface)
+    plugin.set_language("en", persist=False)
+    plugin.initGui()
     plugin.show_panel()
     panel = plugin.panel
     main_window.resizeDocks([panel], [620], Qt.Orientation.Horizontal)
@@ -668,6 +737,7 @@ def verify_sessions(plugin, panel, iface, work):
     # Use a new plugin instance, with no source layers in the project.
     QgsProject.instance().removeAllMapLayers()
     reopened = classFactory(iface)
+    reopened.set_language("en", persist=False)
     reopened.initGui()
     reopened.show_panel()
     view = reopened.panel

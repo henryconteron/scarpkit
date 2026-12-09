@@ -13,7 +13,11 @@ from .morphometry import ScarpMetrics
 from .profiles import SwathProfile
 
 
-def mark_incomplete_coverage(ax: Axes, swath: SwathProfile) -> None:
+def _format_text(message, **values):
+    return message.format(**values) if values else message
+
+
+def mark_incomplete_coverage(ax: Axes, swath: SwathProfile, *, text=_format_text) -> None:
     """Mark positions with fewer valid samples than the sampling grid requests."""
     if (
         swath.valid_sample_counts is None
@@ -31,7 +35,7 @@ def mark_incomplete_coverage(ax: Axes, swath: SwathProfile) -> None:
             color="#99362a",
             marker="|",
             s=45,
-            label="Incomplete DEM coverage",
+            label=text("Incomplete DEM coverage"),
         )
 
 
@@ -46,6 +50,8 @@ def plot_scarp(
     unit: str | None = None,
     ax: Axes | None = None,
     show_windows: bool = False,
+    *,
+    text=_format_text,
 ) -> tuple[Figure, Axes]:
     """Genera una figura científica del swath profile y el ajuste morfométrico del escarpe."""
     x = swath.distance
@@ -58,7 +64,7 @@ def plot_scarp(
         fig = ax.figure
 
     ax.fill_between(
-        x, swath.min, swath.max, color="#d9d9d9", alpha=0.5, label="Min–Max envelope"
+        x, swath.min, swath.max, color="#d9d9d9", alpha=0.5, label=text("Min–Max envelope")
     )
     ax.fill_between(
         x,
@@ -66,18 +72,18 @@ def plot_scarp(
         z + swath.std,
         color="#74a9cf",
         alpha=0.35,
-        label="Mean ± 1 SD within swath",
+        label=text("Mean ± 1 SD within swath"),
     )
-    ax.plot(x, z, color="#045a8d", linewidth=1.8, label="Mean elevation profile")
-    mark_incomplete_coverage(ax, swath)
+    ax.plot(x, z, color="#045a8d", linewidth=1.8, label=text("Mean elevation profile"))
+    mark_incomplete_coverage(ax, swath, text=text)
 
     x0 = metrics.scarp_center
     upper_mask = (x >= upper_range[0]) & (x <= upper_range[1]) & np.isfinite(z)
     lower_mask = (x >= lower_range[0]) & (x <= lower_range[1]) & np.isfinite(z)
 
     if show_windows:
-        ax.axvspan(*upper_range, color="#387c81", alpha=0.13, label="Upper window")
-        ax.axvspan(*lower_range, color="#b47a24", alpha=0.15, label="Lower window")
+        ax.axvspan(*upper_range, color="#387c81", alpha=0.13, label=text("Upper window"))
+        ax.axvspan(*lower_range, color="#b47a24", alpha=0.15, label=text("Lower window"))
         ax.axvline(x0, color="#686868", linestyle=":", linewidth=1)
         excluded = [
             distance
@@ -93,7 +99,7 @@ def plot_scarp(
                 color="#99362a",
                 marker="x",
                 s=18,
-                label="Excluded samples",
+                label=text("Excluded samples"),
             )
 
     # Older, manually constructed ScarpMetrics do not carry the fitted lines.
@@ -116,7 +122,7 @@ def plot_scarp(
         upper_line(x[upper_mask]),
         color="#d95f02",
         linewidth=2.2,
-        label="Fitted surfaces",
+        label=text("Fitted surfaces"),
     )
     ax.plot(
         x_u_ext, upper_line(x_u_ext), color="#d95f02", linestyle="--", linewidth=1.2
@@ -139,68 +145,68 @@ def plot_scarp(
     height = (
         f"{metrics.scarp_height:.2f} {unit}"
         if np.isfinite(metrics.scarp_height)
-        else "undefined"
+        else text("undefined")
     )
     stats_text = (
-        f"$V_s$ = {metrics.vertical_separation:.2f} ± {metrics.uncertainty:.2f} {unit} (1 SE)"
+        f"$V_s$ = {metrics.vertical_separation:.2f} ± {metrics.uncertainty:.2f} {unit} ({text('1 SE')})"
         f"    $H$ = {height}\n"
         f"$\\theta_{{max}}$ = {metrics.max_slope_deg:.1f}°    "
-        f"Azimuth {swath.azimuth_deg:.0f}°    Width {swath.width:.0f} {unit}"
+        f"{text('Azimuth')} {swath.azimuth_deg:.0f}°    {text('Width')} {swath.width:.0f} {unit}"
     )
     if metrics.stability is not None:
         s = metrics.stability
-        stats_text += (
-            f"\nWindow shifts ({s.valid_combinations}/9): "
-            f"{s.minimum:.2f}–{s.maximum:.2f} {unit}"
-            f" at ±{s.step:.3g} {unit}"
+        stats_text += "\n" + text(
+            "Window shifts ({count}/9): {low:.2f}–{high:.2f} {unit} at ±{step:.3g} {unit}",
+            count=s.valid_combinations, low=s.minimum, high=s.maximum, unit=unit, step=s.step,
         )
         if s.center_range_minimum is not None:
-            stats_text += (
-                f"\nMoving center between windows (fixed fits): "
-                f"{s.center_range_minimum:.2f}–{s.center_range_maximum:.2f} {unit}"
+            stats_text += "\n" + text(
+                "Moving center between windows (fixed fits): {low:.2f}–{high:.2f} {unit}",
+                low=s.center_range_minimum, high=s.center_range_maximum, unit=unit,
             )
         if s.reasons:
-            stats_text += "\n" + fill("Review: " + ", ".join(s.reasons), width=44)
+            stats_text += "\n" + fill(text("Review: {reasons}", reasons=", ".join(map(text, s.reasons))), width=44)
         if "fit sensitive to exclusions" in s.reasons:
-            stats_text += f"\nAll samples: {s.all_sample_separation:.2f} {unit}"
+            stats_text += "\n" + text("All samples: {value:.2f} {unit}", value=s.all_sample_separation, unit=unit)
     if metrics.spatial_uncertainty is not None:
         spatial = metrics.spatial_uncertainty
         stats_text += (
-            f"\nSpatial model SD: {spatial.standard_error:.3g} {unit}"
+            f"\n{text('Spatial model SD')}: {spatial.standard_error:.3g} {unit}"
             f" (σ={spatial.elevation_sigma:.3g}, L={spatial.correlation_length:.3g} {unit})"
         )
     if metrics.center_uncertainty is not None:
         center = metrics.center_uncertainty
         stats_text += (
-            f"\nSpatial + center model SD: {center.standard_error:.3g} {unit}"
-            f" (center σ={center.center_sigma:.3g} {unit})"
+            f"\n{text('Spatial + center model SD')}: {center.standard_error:.3g} {unit}"
+            f" ({text('center')} σ={center.center_sigma:.3g} {unit})"
         )
         if center.reasons:
-            stats_text += "\n" + fill("Review: " + ", ".join(center.reasons), width=44)
+            stats_text += "\n" + fill(text("Review: {reasons}", reasons=", ".join(map(text, center.reasons))), width=44)
     if metrics.surface_review is not None:
         review = metrics.surface_review
         checks = []
         for label, side in (("upper", review.upper), ("lower", review.lower)):
+            label = text(label)
             if side.projection_span is None:
-                checks.append(f"{label} needs ≥3 samples per half")
+                checks.append(text("{label} needs ≥3 samples per half", label=label))
             else:
                 check = f"{label} {side.projection_span:.3g} {unit}"
-                checks.append(check + (" (review)" if side.status == "sensitive" else ""))
+                checks.append(check + (f" ({text('review')})" if side.status == "sensitive" else ""))
         stats_text += (
-            f"\nSurface halves (tolerance {review.tolerance:.3g} {unit})\n"
+            "\n" + text("Surface halves (tolerance {value:.3g} {unit})", value=review.tolerance, unit=unit) + "\n"
             + fill(" · ".join(checks), width=54)
         )
     coverage = swath.coverage_summary(upper_range, lower_range)
     if coverage is not None:
         regions = coverage["regions"]
         affected = [
-            region.replace("_", " ")
+            text(region.replace("_", " "))
             for region in ("upper_window", "lower_window", "scarp_face")
             if regions[region]["incomplete_positions"]
         ]
         if affected:
             stats_text += "\n" + fill(
-                "Incomplete coverage in " + ", ".join(affected), width=44
+                text("Incomplete coverage in {regions}", regions=", ".join(affected)), width=44
             )
     # Constrained layout reserves a caption below the axis, clear of the fitted face.
     caption = fig.get_constrained_layout()
@@ -221,8 +227,8 @@ def plot_scarp(
         },
     )
 
-    ax.set_xlabel(f"Cross-profile distance ({unit})", fontsize=10.5)
-    ax.set_ylabel(f"Elevation ({unit})", fontsize=10.5)
+    ax.set_xlabel(text("Cross-profile distance ({unit})", unit=unit), fontsize=10.5)
+    ax.set_ylabel(text("Elevation ({unit})", unit=unit), fontsize=10.5)
     if title:
         ax.set_title(title, fontsize=11.5, fontweight="bold")
 

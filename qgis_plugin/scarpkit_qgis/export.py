@@ -23,7 +23,7 @@ from .engine import sk
 
 def export_measurement(
     parent, swath, metadata, crs, metrics, upper, lower, *, center, notes,
-    window_shift=None, evidence=None, alternatives=(),
+    window_shift=None, evidence=None, alternatives=(), text=None,
 ):
     spatial = metrics.spatial_uncertainty
     center_error = metrics.center_uncertainty
@@ -90,9 +90,10 @@ def export_measurement(
             metrics,
             upper,
             lower,
-            title="Scarp morphometry",
+            title=text("Scarp morphometry") if text else "Scarp morphometry",
             ax=figure.subplots(),
             show_windows=True,
+            **({"text": text} if text else {}),
         )
         figure.savefig(work / "profile.pdf")
         write_transect(work / "transect.gpkg", crs, metadata, record)

@@ -1,0 +1,287 @@
+"""Translatable interface text, separate from identifiers in saved measurements."""
+
+from qgis.PyQt.QtWidgets import QLabel, QPushButton
+
+ES = {
+    "Language…": "Idioma…",
+    "Measure scarp": "Medir escarpe",
+    "Scarp morphometry": "Morfometría de escarpes",
+    "scarpkit · Scarp morphometry": "scarpkit · Morfometría de escarpes",
+    "Open session…": "Abrir sesión…",
+    "Save session…": "Guardar sesión…",
+    "Select a DEM": "Selecciona un DEM",
+    "Select a DEM first.": "Selecciona primero un DEM.",
+    "Confirm unit": "Confirma la unidad",
+    "metres": "Metros",
+    "international feet": "Pies internacionales",
+    "US survey feet": "Pies topográficos de EE. UU.",
+    "Band": "Banda",
+    "Elevation unit": "Unidad vertical",
+    "Width (m)": "Ancho (m)",
+    "Step (m)": "Paso (m)",
+    "Draw transect": "Dibujar transecto",
+    "Resample transect": "Volver a muestrear",
+    "Optional fault layer": "Selecciona una capa de fallas",
+    "Fault layer": "Capa de fallas",
+    "Station (%)": "Estación (%)",
+    "Length (m)": "Longitud (m)",
+    "Use or pick fault line": "Usar o elegir línea de falla",
+    "Uses a single selected line. Otherwise, click a line on the map.": (
+        "Usa la línea seleccionada si hay solo una. Si no, haz clic en una línea del mapa."
+    ),
+    "Draw a transect or choose a fault line. Then mark the upper and lower surfaces in the graph.": (
+        "Dibuja un transecto o elige una línea de falla. Luego marca las superficies alta y baja en la gráfica."
+    ),
+    "Drag upper window": "Marcar superficie alta",
+    "Drag lower window": "Marcar superficie baja",
+    "Click measurement center": "Marcar centro de medición",
+    "Auto center": "Centro automático",
+    "Robust fit": "Ajuste robusto",
+    "Least squares": "Mínimos cuadrados",
+    "Window shift (m)": "Desplazamiento de ventana (m)",
+    "One sample": "Una muestra",
+    "Distance to move each fitting window in the sensitivity check.": (
+        "Distancia que se desplaza cada ventana de ajuste en la prueba de sensibilidad."
+    ),
+    "Surface review tolerance (m)": "Tolerancia por superficie (m)",
+    "Flag a surface when the two half-window fits and full-window fit disagree at the chosen center by more than this distance.": (
+        "Señala la superficie si los ajustes de sus mitades y de la ventana completa difieren en el centro más que esta distancia."
+    ),
+    "Off": "Desactivado",
+    "Profile error SD (m)": "DE del error del perfil (m)",
+    "Correlation length (m)": "Longitud de correlación (m)",
+    "Set both spatial error parameters from the study's profile error model. Record their source in the notes.": (
+        "Introduce los dos parámetros del modelo de error espacial y registra su fuente en las notas."
+    ),
+    "Center SD (m)": "DE del centro (m)",
+    "Fixed": "Fijo",
+    "Independent normal center SD. Select a center explicitly, supply the spatial error parameters and record the position uncertainty source.": (
+        "DE del centro bajo un modelo normal independiente. Marca el centro, indica los parámetros del error espacial y registra la fuente de su incertidumbre."
+    ),
+    "Additional notes": "Notas adicionales",
+    "Evidence…": "Evidencia…",
+    "Keep as alternative…": "Guardar como alternativa…",
+    "Compare…": "Comparar…",
+    "Compare ({count})…": "Comparar ({count})…",
+    "Export measurement": "Exportar medición",
+    "Select a projected DEM and confirm its elevation unit.": "Selecciona un DEM proyectado y confirma su unidad vertical.",
+    "Sampling changed. Resample the transect or draw a new one.": "Cambió el muestreo. Vuelve a muestrear el transecto o dibuja otro.",
+    "Confirm the elevation unit before sampling.": "Confirma la unidad vertical antes de muestrear.",
+    "Choose a fault layer first.": "Selecciona primero una capa de fallas.",
+    "Click a fault line on the map to generate its perpendicular profile.": "Haz clic en la traza de falla para generar un perfil perpendicular.",
+    "Choose a valid fault line.": "Elige una línea de falla válida.",
+    "Click the first and second endpoints on the map. Right-click to cancel.": "Marca los dos extremos en el mapa. Haz clic derecho para cancelar.",
+    "Click the second endpoint on the map.": "Marca el segundo extremo en el mapa.",
+    "Map CRS changed. Draw the transect again.": "Cambió el SRC del mapa. Vuelve a elegir o dibujar el transecto.",
+    "Transect drawing cancelled.": "Dibujo del transecto cancelado.",
+    "Coordinate transformation failed. {detail}": "Falló la transformación de coordenadas. {detail}",
+    "The selected fault trace is empty.": "La traza de falla está vacía.",
+    "Select a fault trace with one connected path.": "Elige una traza de falla continua.",
+    "The fault layer needs a valid coordinate system.": "La capa de fallas requiere un SRC válido.",
+    "The fault trace could not be projected into the DEM CRS.": "No se pudo reproyectar la traza al SRC del DEM.",
+    "The selected fault trace has zero length.": "La traza elegida tiene longitud cero.",
+    "Could not determine the local fault orientation.": "No se pudo determinar la orientación local de la falla.",
+    "Review the projected lines and the sensitivity range before exporting.": "Revisa los ajustes proyectados y el rango de sensibilidad antes de exportar.",
+    "Drag across the upper surface in the profile.": "Arrastra sobre la superficie alta en el perfil.",
+    "Drag across the lower surface in the profile.": "Arrastra sobre la superficie baja en el perfil.",
+    "Point coverage appears when you move over the profile.": "Mueve el cursor sobre el perfil para ver la cobertura.",
+    "DEM coverage  {requested}/{requested} samples at every position": "Cobertura del DEM · {requested}/{requested} muestras en cada posición",
+    "Incomplete DEM coverage at {incomplete}/{positions} positions · minimum {minimum}/{requested} samples": (
+        "Cobertura incompleta en {incomplete}/{positions} posiciones · mínimo de {minimum}/{requested} muestras"
+    ),
+    "Review {regions}": "Revisa {regions}",
+    "At {distance:.3f} m · {count}/{requested} valid DEM samples": "A {distance:.3f} m · {count}/{requested} muestras válidas del DEM",
+    "upper window": "ventana alta",
+    "lower window": "ventana baja",
+    "scarp face": "cara del escarpe",
+    "{index}. {dem} · {width:g} m wide": "{index}. {dem} · {width:g} m de ancho",
+    "Keep interpretation": "Guardar interpretación",
+    "Name": "Nombre",
+    "Enter a distinct name for the interpretation.": "Introduce un nombre distinto para la interpretación.",
+    "Interpretation kept for this profile. Export to archive it.": "Se guardó la interpretación en el perfil. Expórtala para archivarla.",
+    "Measurement evidence": "Evidencia de la medición",
+    "Raster cells: {x:.4g} × {y:.4g} m. Requested profile step: {step:.4g} m.": (
+        "Celdas del ráster de {x:.4g} × {y:.4g} m. Paso solicitado de {step:.4g} m."
+    ),
+    "Correlated surface": "Superficie correlacionada",
+    "Terrace, deposit, or horizon chosen on both sides": "Terraza, depósito u horizonte elegido a ambos lados",
+    "Evidence for correlation": "Evidencia de correlación",
+    "Map, image, field observations, age or uncertainty": "Mapa, imagen, observaciones de campo, edad o incertidumbre",
+    "Center and fault strand": "Centro y ramal de falla",
+    "Mapped crossing, field pick, or basis for the selection": "Cruce cartografiado, punto de campo o criterio de selección",
+    "Elevation model source": "Fuente del modelo de elevación",
+    "Survey ID, date, product and ground or surface model": "ID del levantamiento, fecha, producto y modelo de terreno o superficie",
+    "Vertical datum": "Datum vertical",
+    "As reported by the supplier": "Según la documentación del proveedor",
+    "Elevation quality": "Calidad de la elevación",
+    "Checkpoint accuracy and source, gaps or vegetation": "Precisión y fuente de los puntos de control, huecos o vegetación",
+    "Interpretations on this profile": "Interpretaciones del perfil",
+    "Current": "Actual",
+    "Observed Vs range: {low:.4g}–{high:.4g} m (span {span:.4g} m).": (
+        "Rango observado de Vs de {low:.4g} a {high:.4g} m (amplitud de {span:.4g} m)."
+    ),
+    "Interpretation": "Interpretación",
+    "Save": "Guardar",
+    "Cancel": "Cancelar",
+    "Close": "Cerrar",
+    "Fit SE (m)": "EE del ajuste (m)",
+    "Center (m)": "Centro (m)",
+    "Save scarpkit session": "Guardar sesión de scarpkit",
+    "Saved session to {path}": "Sesión guardada en {path}",
+    "Open session": "Abrir sesión",
+    "Replace the profiles currently in this panel?": "¿Reemplazar los perfiles del panel?",
+    "Open session or QGIS measurement": "Abrir sesión o medición de QGIS",
+    "Could not open session. {detail}": "No se pudo abrir la sesión. {detail}",
+    "Choose a folder for the measurement": "Selecciona una carpeta para la medición",
+    "Could not export. {detail}": "No se pudo exportar. {detail}",
+    "Saved to {path}": "Medición guardada en {path}",
+    "Resampling differs from the saved samples. Showing the archived profile and its interpretations.": (
+        "El remuestreo difiere del guardado. Se muestra el perfil archivado con sus interpretaciones."
+    ),
+    "Distance across transect (m)": "Distancia a lo largo del transecto (m)",
+    "Elevation (m)": "Elevación (m)",
+    "Incomplete DEM coverage": "Cobertura incompleta del DEM",
+    "Cross-profile distance ({unit})": "Distancia del transecto ({unit})",
+    "Elevation ({unit})": "Elevación ({unit})",
+    "Min–Max envelope": "Envolvente mín.–máx.",
+    "Mean ± 1 SD within swath": "Media ± 1 DE en la franja",
+    "Mean elevation profile": "Perfil de elevación media",
+    "Upper window": "Ventana alta",
+    "Lower window": "Ventana baja",
+    "Excluded samples": "Muestras excluidas",
+    "Fitted surfaces": "Superficies ajustadas",
+    "undefined": "sin definir",
+    "Azimuth": "Azimut",
+    "Width": "Ancho",
+    "1 SE": "1 EE",
+    "Window shifts ({count}/9): {low:.2f}–{high:.2f} {unit} at ±{step:.3g} {unit}": (
+        "Desplazamientos ({count}/9) · {low:.2f}–{high:.2f} {unit} con ±{step:.3g} {unit}"
+    ),
+    "Review: {reasons}": "Revisar {reasons}",
+    "fit sensitive to exclusions": "ajuste sensible a exclusiones",
+    "Moving center between windows (fixed fits): {low:.2f}–{high:.2f} {unit}": (
+        "Centro variable entre ventanas (ajustes fijos) · {low:.2f}–{high:.2f} {unit}"
+    ),
+    "All samples: {value:.2f} {unit}": "Con todas las muestras · {value:.2f} {unit}",
+    "Spatial model SD": "DE del modelo espacial",
+    "Spatial + center model SD": "DE del modelo espacial y del centro",
+    "center": "centro",
+    "upper": "alta",
+    "lower": "baja",
+    "{label} needs ≥3 samples per half": "{label} requiere ≥3 muestras por mitad",
+    "review": "revisar",
+    "Surface halves (tolerance {value:.3g} {unit})": "Mitades de cada superficie (tolerancia {value:.3g} {unit})",
+    "Incomplete coverage in {regions}": "Cobertura incompleta en {regions}",
+    "Select a local GDAL raster layer.": "Selecciona una capa ráster local de GDAL.",
+    "The DEM could not be opened.": "No se pudo abrir el DEM.",
+    "The DEM needs a projected coordinate system. Reproject it in QGIS first.": (
+        "El DEM requiere un SRC proyectado. Reproyéctalo primero en QGIS."
+    ),
+    "The transect falls outside the DEM.": "El transecto queda fuera del DEM.",
+}
+
+EN = {
+    "Explorar perfiles": "Explore profiles",
+    "Selecciona un DEM": "Select a DEM",
+    "Selecciona una capa": "Select a layer",
+    "Banda": "Band",
+    "Unidad Z": "Elevation unit",
+    "Capa de líneas": "Line layer",
+    "Confirmar unidad": "Confirm unit",
+    "Metros": "Metres",
+    "Pies internacionales": "International feet",
+    "Pies topográficos EE. UU.": "US survey feet",
+    "Dibujar": "Draw",
+    "Elegir en el mapa": "Pick on map",
+    "Usar línea seleccionada": "Use selected line",
+    "Limpiar perfil": "Clear profile",
+    "Ancho de franja (m)": "Swath width (m)",
+    "Paso máx. (m)": "Max step (m)",
+    "Medir escarpe": "Measure scarp",
+    "Serie": "Series",
+    "Perpendicular a la traza": "Perpendicular to trace",
+    "Azimut fijo": "Fixed azimuth",
+    "Ángulo respecto a la traza": "Angle to trace",
+    "Azimut (°)": "Azimuth (°)",
+    "Giro local (°)": "Local angle (°)",
+    "Separación (m)": "Spacing (m)",
+    "Longitud (m)": "Length (m)",
+    "Solo en extensión del DEM": "Within DEM extent",
+    "Generar transectos": "Generate transects",
+    "Volver a la traza": "Return to trace",
+    "Quitar…": "Remove…",
+    "Quitar transecto activo": "Remove active transect",
+    "Quitar una serie temporal…": "Remove a temporary series…",
+    "Quitar serie temporal": "Remove temporary series",
+    "Serie que se retirará del proyecto": "Series to remove from the project",
+    "Abrir un perfil recto en el panel de medición.": "Open a straight profile in the measurement panel.",
+    "Usa la línea seleccionada como perfil activo y como guía de la serie.": "Use the selected line as the active profile and as the series guide.",
+    "Quita el dibujo activo, la gráfica y las marcas de scarpkit del mapa.": "Clear the active drawing, plot and Scarpkit map highlights.",
+    "Ancho total de muestreo del perfil y de la serie. Cero muestrea solo el eje.": "Total sampling width for the profile and series. Zero samples the centerline.",
+    "Conserva los transectos cuya línea o franja toca el ráster. Puede haber celdas sin datos.": (
+        "Keep transects whose centerline or swath intersects the raster. Some cells may have no data."
+    ),
+    "Grados en sentido horario desde el norte de cuadrícula del DEM.": "Degrees clockwise from DEM grid north.",
+    "Ángulo horario desde el sentido de avance de la traza en cada estación.": "Clockwise from the local trace direction at each station.",
+    "Haz clic en una línea de la capa elegida para ver su perfil.": "Click a line in the chosen layer to view its profile.",
+    "Añade vértices con clic izquierdo. Termina con clic derecho.": "Left-click to add vertices. Right-click to finish.",
+    "Elige un DEM y dibuja o selecciona una línea.": "Choose a DEM, then draw or select a line.",
+    "Confirma la unidad de elevación del DEM.": "Confirm the DEM elevation unit.",
+    "No se pudieron crear todos los transectos.": "Some transects could not be created.",
+    "Ningún transecto intersecta la extensión del DEM. La traza sigue activa.": "No transects intersect the DEM extent. The trace is still active.",
+    "La traza original ya no está en el proyecto. Elige o dibuja otra.": "The original trace is no longer in the project. Choose or draw another one.",
+    "Cambió el CRS del mapa. Pulsa Dibujar para iniciar una línea nueva.": "The map CRS changed. Click Draw to start a new line.",
+    "Dibujo cancelado. Usa al menos dos vértices.": "Drawing cancelled. Use at least two vertices.",
+    "Selecciona una sola línea de esta capa o elígela en el mapa.": "Select one line from this layer or pick one on the map.",
+    "QGIS no pudo quitar el transecto.": "QGIS could not remove the transect.",
+    "Transecto retirado. Puedes elegir otro en el mapa.": "Transect removed. Pick another on the map.",
+    "Serie temporal retirada del proyecto.": "Temporary series removed from the project.",
+    "Línea dibujada": "Drawn line",
+    "estación": "station",
+    "Distancia desde el inicio (m)": "Distance from start (m)",
+    "Elevación (m)": "Elevation (m)",
+    "Media": "Mean",
+    "Mín.–máx.": "Min–max",
+    "{height:,.2f} m de elevación": "{height:,.2f} m elevation",
+    "sin elevación válida": "no valid elevation",
+    "{distance:,.2f} m desde el inicio · {elevation} · {count}/{requested} muestras válidas": (
+        "{distance:,.2f} m from start · {elevation} · {count}/{requested} valid samples"
+    ),
+    "{gaps} posiciones con cobertura incompleta": "{gaps} positions with incomplete coverage",
+    "{added} de {total} transectos en la capa temporal": "{added} of {total} transects in the temporary layer",
+}
+
+
+def translate(language, source, /, **values):
+    message = (ES if language == "es" else EN).get(source, source)
+    return message.format(**values) if values else message
+
+
+class Labels:
+    """Update widget labels in place when a user changes language."""
+
+    def __init__(self, text):
+        self.text = text
+        self.entries = []
+
+    def bind(self, setter, source, *args):
+        self.entries.append((setter, source, args))
+        setter(*args, self.text(source))
+
+    def refresh(self):
+        for setter, source, args in self.entries:
+            setter(*args, self.text(source))
+
+    def label(self, source):
+        label = QLabel()
+        self.bind(label.setText, source)
+        return label
+
+    def button(self, source):
+        button = QPushButton()
+        self.bind(button.setText, source)
+        return button
+
+    def item(self, combo, source, data=None):
+        combo.addItem("", data)
+        self.bind(combo.setItemText, source, combo.count() - 1)
