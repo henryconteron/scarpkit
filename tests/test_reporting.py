@@ -92,6 +92,92 @@ def test_undefined_height_and_optional_reference():
         )
 
 
+def test_measurement_record_and_metrics_share_one_measurement():
+    x = np.arange(-40.0, 41.0)
+    z = np.clip(5 - x, 0, 10)
+    params = {"upper_range": (-30, -10), "lower_range": (10, 30), "unit": "m", "source": "survey"}
+
+    record, metrics = sk.measurement_record_and_metrics(x, z, **params)
+
+    assert sk.measurement_record(x, z, **params) == record
+    assert asdict(metrics) == record["metrics"]
+    assert metrics.vertical_separation == record["metrics"]["vertical_separation"]
+
+
+def _measurement_csv(tmp_path):
+    x = np.arange(-40.0, 41.0)
+    z = np.clip(5 - x, 0, 10)
+    profile = tmp_path / "profile.csv"
+    np.savetxt(profile, np.column_stack((x, z)), header="distance,elevation", comments="", delimiter=",")
+    return [
+        str(profile),
+        "--upper",
+        "-30",
+        "-10",
+        "--lower",
+        "10",
+        "30",
+        "--unit",
+        "m",
+        "--source",
+        "Field transect A",
+    ]
+
+
+def test_cli_writes_the_figure_beside_the_report(tmp_path):
+    args = _measurement_csv(tmp_path)
+    out = tmp_path / "report.json"
+    figure = tmp_path / "report.png"
+
+    main(
+        [
+            *args,
+            "--output",
+            str(out),
+            "--figure",
+            str(figure),
+            "--figure-dpi",
+            "110",
+        ]
+    )
+
+    assert out.stat().st_size > 0
+    assert figure.stat().st_size > 0
+    assert figure.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        (["--figure", "report.tif"], "--figure debe terminar"),
+        (["--figure", "report.pdf", "--figure-dpi", "0"], "--figure-dpi debe ser un entero positivo"),
+    ],
+)
+def test_cli_refuses_an_invalid_figure_request(tmp_path, capsys, extra, message):
+    out = tmp_path / "report.json"
+
+    with pytest.raises(SystemExit) as exit_info:
+        main([*_measurement_csv(tmp_path), "--output", str(out), *extra])
+
+    assert exit_info.value.code == 2
+    assert message in capsys.readouterr().err
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("figure_path", ["report.pdf", "figures/../report.pdf"])
+def test_cli_refuses_a_figure_at_the_report_path(tmp_path, monkeypatch, capsys, figure_path):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "figures").mkdir()
+    out = tmp_path / "report.pdf"
+
+    with pytest.raises(SystemExit) as exit_info:
+        main([*_measurement_csv(tmp_path), "--output", str(out), "--figure", figure_path])
+
+    assert exit_info.value.code == 2
+    assert "--output y --figure deben señalar archivos distintos" in capsys.readouterr().err
+    assert not out.exists()
+
+
 def test_lost_river_includes_every_archived_pick(monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "examples"))
     from benchmark_lost_river import records

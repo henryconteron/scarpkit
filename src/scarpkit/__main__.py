@@ -7,7 +7,11 @@ import io
 import json
 from pathlib import Path
 
-from .reporting import measurement_record
+from .plotting import plot_measurement
+from .reporting import measurement_record_and_metrics
+
+FIGURE_SUFFIXES = (".pdf", ".svg", ".png")
+OUTPUT_PATH_CONFLICT = "--output y --figure deben señalar archivos distintos"
 
 
 def main(argv=None):
@@ -61,8 +65,23 @@ def main(argv=None):
         help="Maximum absolute difference allowed by the study",
     )
     parser.add_argument("--output", type=Path, required=True, help="New JSON file")
+    parser.add_argument(
+        "--figure",
+        type=Path,
+        help="Also write the measurement figure; ends in .pdf, .svg or .png",
+    )
+    parser.add_argument(
+        "--figure-dpi", type=int, default=300, metavar="DPI",
+        help="Resolution of a raster figure (default: 300)",
+    )
     args = parser.parse_args(argv)
+    if args.figure is not None and args.figure.suffix.lower() not in FIGURE_SUFFIXES:
+        parser.error("--figure debe terminar en .pdf, .svg o .png")
+    if args.figure_dpi < 1:
+        parser.error("--figure-dpi debe ser un entero positivo")
     try:
+        if args.figure is not None and args.output.resolve() == args.figure.resolve():
+            parser.error(OUTPUT_PATH_CONFLICT)
         raw = args.profile.read_bytes()
         rows = csv.DictReader(io.StringIO(raw.decode("utf-8-sig")))
         fields = (args.distance_column, args.elevation_column)
@@ -82,7 +101,7 @@ def main(argv=None):
                 raise ValueError(
                     f"Valor numérico inválido en la línea {rows.line_num}."
                 ) from exc
-        report = measurement_record(
+        report, metrics = measurement_record_and_metrics(
             x,
             z,
             args.upper,
@@ -111,6 +130,21 @@ def main(argv=None):
         payload = json.dumps(report, ensure_ascii=False, allow_nan=False, indent=2)
         with args.output.open("x", encoding="utf-8") as out:
             out.write(payload + "\n")
+        if args.figure is not None:
+            # Some file systems only resolve case aliases once the file exists.
+            if args.figure.exists() and args.figure.samefile(args.output):
+                parser.error(OUTPUT_PATH_CONFLICT)
+            plot_measurement(
+                x,
+                z,
+                metrics,
+                args.upper,
+                args.lower,
+                title=args.profile.name,
+                save_path=args.figure,
+                dpi=args.figure_dpi,
+                unit=args.unit,
+            )
     except (OSError, ValueError, csv.Error) as exc:
         parser.exit(2, f"scarpkit: {exc}\n")
 

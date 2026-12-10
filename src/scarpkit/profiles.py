@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,6 +12,11 @@ from scipy.ndimage import map_coordinates
 if TYPE_CHECKING:
     import geopandas as gpd
     from shapely.geometry import LineString
+
+#: Statistical columns always written by :func:`swath_csv_text`.
+SWATH_CSV_COLUMNS = ("distance", "elevation", "median", "std", "min", "max")
+#: Extra columns written when the swath kept its interpolation coverage.
+SWATH_COVERAGE_COLUMNS = ("valid_samples", "requested_samples")
 
 
 @dataclass
@@ -62,6 +68,56 @@ class SwathProfile:
                 for name, region in regions.items()
             },
         }
+
+    def to_csv(self, path: str | Path) -> Path:
+        """Write the profile samples as CSV and return the written path.
+
+        Distances and elevations share the profile's linear unit. Columns follow
+        :data:`SWATH_CSV_COLUMNS`, plus :data:`SWATH_COVERAGE_COLUMNS` when the
+        swath kept its interpolation coverage. Values are written with 17
+        significant digits and ``\\n`` line endings, so the stored samples can be
+        read back without loss.
+        """
+        destination = Path(path)
+        text = swath_csv_text(self)
+        with destination.open("w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+        return destination
+
+
+def swath_csv_text(swath: SwathProfile) -> str:
+    """Serialise a swath profile exactly as :meth:`SwathProfile.to_csv` writes it."""
+    columns = [
+        swath.distance,
+        swath.mean,
+        swath.median,
+        swath.std,
+        swath.min,
+        swath.max,
+    ]
+    names = list(SWATH_CSV_COLUMNS)
+    counts, requested = (
+        swath.valid_sample_counts,
+        swath.requested_samples_per_position,
+    )
+    if counts is not None and requested is not None:
+        columns += [counts, np.full(np.shape(swath.distance), requested)]
+        names += list(SWATH_COVERAGE_COLUMNS)
+    shapes = {np.shape(column) for column in columns}
+    if len(shapes) != 1 or len(next(iter(shapes))) != 1:
+        raise ValueError(
+            "Las columnas del perfil deben ser arreglos 1D de igual longitud."
+        )
+    buffer = io.StringIO()
+    np.savetxt(
+        buffer,
+        np.column_stack(columns),
+        delimiter=",",
+        header=",".join(names),
+        comments="",
+        fmt="%.17g",
+    )
+    return buffer.getvalue()
 
 
 def _extract_single_line(gdf: gpd.GeoDataFrame) -> LineString:
