@@ -8,9 +8,9 @@
 
 Explore topographic profiles, measure vertical separation between fitted surfaces, and export the geometry, elevation samples and fitting choices needed to reproduce each result.
 
-**[Download the QGIS plugin](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev14/scarpkit-qgis-0.2.0rc3.dev14.zip)** · [Installation](#install-in-qgis) · [QGIS screenshots and PDFs](#porotoyacu-qgis-workflow) · [Python example](#run-the-included-teton-example) · [Citation](#citation)
+**[Download the QGIS plugin](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev15/scarpkit-qgis-0.2.0rc3.dev15.zip)** · [Installation](#install-in-qgis) · [QGIS screenshots and PDFs](#porotoyacu-qgis-workflow) · [Python example](#run-the-included-teton-example) · [Citation](#citation)
 
-Current QGIS pre-release `0.2.0rc3.dev14`, tested with the Porotoyacu Fault on QGIS 3.34.15 and 4.4.0 for Windows.
+Current QGIS pre-release `0.2.0rc3.dev15`, tested with the Porotoyacu Fault on QGIS 3.34.15 and 4.4.0 for Windows. The plugin manager and exported measurement JSON report the same Scarpkit version.
 
 ![Teton Range front swath profile. The arrow shows 149.80 m of vertical separation between the fitted surfaces at the projection center.](docs/readme-teton-profile.png)
 
@@ -29,9 +29,9 @@ Current QGIS pre-release `0.2.0rc3.dev14`, tested with the Porotoyacu Fault on Q
 
 ## Install in QGIS
 
-Use QGIS 3.34 or later with GDAL, NumPy, SciPy and Matplotlib available in the QGIS Python environment. [Release notes](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.0rc3.dev14)
+Use QGIS 3.34 or later with GDAL, NumPy, SciPy and Matplotlib available in the QGIS Python environment. [Release notes](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.0rc3.dev15)
 
-1. In QGIS, open **Plugins → Manage and Install Plugins → Install from ZIP** and select `scarpkit-qgis-0.2.0rc3.dev14.zip`.
+1. In QGIS, open **Plugins → Manage and Install Plugins → Install from ZIP** and select `scarpkit-qgis-0.2.0rc3.dev15.zip`.
 2. Load a local DEM in a projected CRS. Open **Plugins → scarpkit → Explorar perfiles**, select a DEM band and confirm its elevation unit.
 3. Draw a line or choose one from a vector layer. To measure a scarp, select a straight transect and click **Medir escarpe**. [Detailed QGIS guide in Spanish](qgis_plugin/README.md)
 
@@ -75,7 +75,7 @@ The figures below were exported from the installed plugin using the Porotoyacu D
 Install from the tagged source and measure the included CSV. Run these commands from a terminal with Python and Git.
 
 ```bash
-git clone --branch v0.2.0rc3.dev14 https://github.com/henryconteron/scarpkit.git
+git clone --branch v0.2.0rc3.dev15 https://github.com/henryconteron/scarpkit.git
 cd scarpkit
 python -m pip install .
 python -m scarpkit docs/benchmark_teton.csv --distance-column distance_m --elevation-column scarpkit_mean_m --upper -1050 -700 --lower 500 1800 --unit m --source "PyOSP Teton DEM clip, station 0.5" --output measurement_teton.json
@@ -191,4 +191,4 @@ Python DEM extraction uses horizontal CRS units for distance, width and output e
 
 ## Citation
 
-Cite Henry Patricio Conteron Moreta, *scarpkit*, with the version or commit used in your study and the citation for each input dataset. [v0.2.0rc3.dev14 DOI](https://doi.org/10.5281/zenodo.25020474) · [Project DOI](https://doi.org/10.5281/zenodo.24762172)
+Cite Henry Patricio Conteron Moreta, *scarpkit*, with the version or commit used in your study and the citation for each input dataset. [dev15 on GitHub](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.0rc3.dev15) · [Archived dev14 DOI](https://doi.org/10.5281/zenodo.25020474) · [Project DOI](https://doi.org/10.5281/zenodo.24762172)
