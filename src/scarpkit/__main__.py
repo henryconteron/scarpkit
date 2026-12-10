@@ -11,6 +11,7 @@ from .plotting import plot_measurement
 from .reporting import measurement_record_and_metrics
 
 FIGURE_SUFFIXES = (".pdf", ".svg", ".png")
+OUTPUT_PATH_CONFLICT = "--output y --figure deben señalar archivos distintos"
 
 
 def main(argv=None):
@@ -79,6 +80,8 @@ def main(argv=None):
     if args.figure_dpi < 1:
         parser.error("--figure-dpi debe ser un entero positivo")
     try:
+        if args.figure is not None and args.output.resolve() == args.figure.resolve():
+            parser.error(OUTPUT_PATH_CONFLICT)
         raw = args.profile.read_bytes()
         rows = csv.DictReader(io.StringIO(raw.decode("utf-8-sig")))
         fields = (args.distance_column, args.elevation_column)
@@ -128,6 +131,9 @@ def main(argv=None):
         with args.output.open("x", encoding="utf-8") as out:
             out.write(payload + "\n")
         if args.figure is not None:
+            # Some file systems only resolve case aliases once the file exists.
+            if args.figure.exists() and args.figure.samefile(args.output):
+                parser.error(OUTPUT_PATH_CONFLICT)
             plot_measurement(
                 x,
                 z,

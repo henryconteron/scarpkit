@@ -164,6 +164,20 @@ def test_cli_refuses_an_invalid_figure_request(tmp_path, capsys, extra, message)
     assert not out.exists()
 
 
+@pytest.mark.parametrize("figure_path", ["report.pdf", "figures/../report.pdf"])
+def test_cli_refuses_a_figure_at_the_report_path(tmp_path, monkeypatch, capsys, figure_path):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "figures").mkdir()
+    out = tmp_path / "report.pdf"
+
+    with pytest.raises(SystemExit) as exit_info:
+        main([*_measurement_csv(tmp_path), "--output", str(out), "--figure", figure_path])
+
+    assert exit_info.value.code == 2
+    assert "--output y --figure deben señalar archivos distintos" in capsys.readouterr().err
+    assert not out.exists()
+
+
 def test_lost_river_includes_every_archived_pick(monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "examples"))
     from benchmark_lost_river import records
