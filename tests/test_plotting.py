@@ -1,4 +1,5 @@
 import matplotlib
+import matplotlib.pyplot as plt
 import numpy as np
 from scipy.special import erf
 
@@ -58,3 +59,76 @@ def test_plot_scarp_saves_figure(tmp_path):
     )
     assert metrics.upper_fit.retained < metrics.upper_fit.available
     assert fig is ax.figure
+
+
+def _measured_profile():
+    x = np.linspace(-50, 50, 201)
+    z = 1.25 * (1.0 - erf(x / 3.0))
+    z[(x > -30) & (x < -26)] += 5
+    return x, z, sk.measure_scarp(x, z, upper_range=(-45, -15), lower_range=(15, 45))
+
+
+def test_plot_measurement_draws_a_profile_without_swath_context(tmp_path):
+    x, z, metrics = _measured_profile()
+    out_png = tmp_path / "profile.png"
+
+    fig, ax = sk.plot_measurement(
+        x,
+        z,
+        metrics,
+        (-45, -15),
+        (15, 45),
+        title="Measured profile",
+        save_path=out_png,
+        dpi=120,
+        unit="m",
+    )
+
+    assert out_png.stat().st_size > 0
+    stats = ax.texts[-1].get_text()
+    assert "m (1 SE)" in stats
+    assert "Window shifts (9/9)" in stats
+    assert "Azimuth" not in stats and "Width" not in stats
+    assert ax.get_xlabel() == "Cross-profile distance (m)"
+    assert ax.get_ylabel() == "Elevation (m)"
+    plotted = next(line for line in ax.lines if line.get_label() == "Elevation profile")
+    assert np.array_equal(plotted.get_xdata(), x)
+    fitted = next(line for line in ax.lines if line.get_label() == "Fitted surfaces")
+    assert np.allclose(
+        fitted.get_ydata(), metrics.upper_fit.elevation_at(fitted.get_xdata())
+    )
+    assert fig is ax.figure
+    plt.close(fig)
+
+
+def test_plot_measurement_marks_excluded_samples_when_windows_are_requested(tmp_path):
+    x, z, metrics = _measured_profile()
+    assert metrics.upper_fit.excluded_distances
+
+    fig, ax = sk.plot_measurement(
+        x, z, metrics, (-45, -15), (15, 45), save_path=tmp_path / "windows.png",
+        show_windows=True,
+    )
+
+    excluded = next(c for c in ax.collections if c.get_label() == "Excluded samples")
+    expected = np.sort(
+        np.concatenate(
+            [
+                metrics.upper_fit.excluded_distances,
+                metrics.lower_fit.excluded_distances,
+            ]
+        )
+    )
+    assert np.array_equal(excluded.get_offsets()[:, 0], expected)
+    plt.close(fig)
+
+
+def test_plot_measurement_rejects_mismatched_columns():
+    x, z, metrics = _measured_profile()
+
+    try:
+        sk.plot_measurement(x, z[:-1], metrics, (-45, -15), (15, 45))
+    except ValueError as exc:
+        assert "arreglos 1D de igual longitud" in str(exc)
+    else:
+        raise AssertionError("plot_measurement accepted mismatched columns")

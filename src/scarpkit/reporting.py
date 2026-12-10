@@ -11,10 +11,10 @@ import numpy as np
 import scipy
 
 from . import __version__
-from .morphometry import measure_scarp
+from .morphometry import ScarpMetrics, measure_scarp
 
 
-def measurement_record(
+def measurement_record_and_metrics(
     distance,
     elevation,
     upper_range,
@@ -34,13 +34,12 @@ def measurement_record(
     reference_vs=None,
     reference_source=None,
     agreement_tolerance=None,
-) -> dict:
-    """Compute a measurement and retain the inputs needed to repeat it.
+) -> tuple[dict, ScarpMetrics]:
+    """Measure once and return the portable record together with its metrics.
 
-    Distances, elevations and both windows must already use the same linear unit.
-    source identifies the survey/DEM and transect. notes can record how surfaces
-    were correlated and how the profile was extracted. Nonfinite elevations are
-    stored as JSON null. A missing (null) requested center means automatic.
+    Accepts the same inputs as :func:`measurement_record`. The metrics object is
+    the one the record was built from, so callers that also plot or inspect the
+    fits do not measure the profile twice.
     """
     if not unit.strip() or not source.strip():
         raise ValueError("Indica la unidad lineal común y el origen del perfil.")
@@ -150,4 +149,55 @@ def measurement_record(
                 tolerance=float(agreement_tolerance),
                 within_tolerance=bool(abs(difference) <= agreement_tolerance),
             )
+    return record, metrics
+
+
+def measurement_record(
+    distance,
+    elevation,
+    upper_range,
+    lower_range,
+    *,
+    unit: str,
+    source: str,
+    scarp_center=None,
+    method="robust",
+    stability_tolerance=0.20,
+    window_shift=None,
+    elevation_sigma=None,
+    correlation_length=None,
+    center_sigma=None,
+    surface_tolerance=None,
+    notes="",
+    reference_vs=None,
+    reference_source=None,
+    agreement_tolerance=None,
+) -> dict:
+    """Compute a measurement and retain the inputs needed to repeat it.
+
+    Distances, elevations and both windows must already use the same linear unit.
+    source identifies the survey/DEM and transect. notes can record how surfaces
+    were correlated and how the profile was extracted. Nonfinite elevations are
+    stored as JSON null. A missing (null) requested center means automatic.
+    """
+    record, _ = measurement_record_and_metrics(
+        distance,
+        elevation,
+        upper_range,
+        lower_range,
+        unit=unit,
+        source=source,
+        scarp_center=scarp_center,
+        method=method,
+        stability_tolerance=stability_tolerance,
+        window_shift=window_shift,
+        elevation_sigma=elevation_sigma,
+        correlation_length=correlation_length,
+        center_sigma=center_sigma,
+        surface_tolerance=surface_tolerance,
+        notes=notes,
+        reference_vs=reference_vs,
+        reference_source=reference_source,
+        agreement_tolerance=agreement_tolerance,
+    )
     return record

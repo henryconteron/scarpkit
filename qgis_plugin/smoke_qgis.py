@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import sys
+from configparser import ConfigParser
 from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
@@ -563,6 +564,9 @@ def run(work):
         "transect.gpkg",
     }
     report = json.loads((out / "measurement.json").read_text(encoding="utf-8"))
+    plugin_metadata = ConfigParser()
+    plugin_metadata.read(work / "scarpkit_qgis/metadata.txt", encoding="utf-8")
+    assert report["software"]["scarpkit"] == plugin_metadata["general"]["version"]
     from scarpkit_qgis.scarpkit import measure_scarp
 
     replay = measure_scarp(**report["profile"], **report["parameters"])

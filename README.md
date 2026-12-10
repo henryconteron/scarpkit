@@ -135,11 +135,24 @@ sk.plot_scarp(
     title="Fault Scarp Morphometric Profile",
     save_path="scarp_profile.pdf",
 )
+
+# 4. Keep the sampled profile for the command line, QGIS or a repository
+swath.to_csv("swath_profile.csv")
+```
+
+`SwathProfile.to_csv` writes `distance`, `elevation`, `median`, `std`, `min`, `max` and, when the swath kept its coverage counts, `valid_samples` and `requested_samples`. The `elevation` column holds the swath mean, so the file measures straight away:
+
+```bash
+python -m scarpkit swath_profile.csv \
+  --upper -65 -20 --lower 20 65 --unit m --source "Teton DEM swath, station 0.5" \
+  --output measurement.json --figure measurement.pdf
 ```
 
 ## Measuring a CSV and sharing the result
 
 For your own profile, supply a UTF-8 CSV with strictly increasing distances and elevations in the same linear unit.
+
+Add `--figure measurement.pdf` (or `.svg`, `.png`) to write the measurement figure next to the JSON. It shows the sampled elevation and both fitted surfaces with the same review notes as the QGIS export; the swath envelope, azimuth and width belong to `plot_scarp`, which needs the sampled swath. Set `--figure-dpi` for raster output.
 
 The JSON preserves the measured profile, units, fit windows, requested and measured center, fitted lines, excluded distances, sensitivity range, flags, software versions, and hashes of the CSV and the measurement code. Add survey or DEM identifiers, CRS, vertical datum, resolution, station, surface interpretation and acquisition details to the source and notes as appropriate. Convert mixed elevation and distance units before measurement. To compare an external measurement of the same surfaces, add `--reference-vs` and `--reference-source`. An optional `--agreement-tolerance` records agreement against an absolute tolerance chosen for the study. This comparison applies to the supplied reference and preserves all review flags.
 
