@@ -6,7 +6,7 @@ Complemento de escritorio para obtener perfiles a partir de un DEM y medir separ
 
 En **Complementos → scarpkit → Idioma… / Language…** puedes elegir **Español** o **English**. La preferencia se conserva al volver a iniciar QGIS.
 
-1. Descarga el ZIP de scarpkit desde GitHub. Si trabajas desde el código fuente, ejecuta `python qgis_plugin/build_zip.py` para crear `dist/scarpkit_qgis.zip`. [Descargar scarpkit para QGIS](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0rc3.dev15/scarpkit-qgis-0.2.0rc3.dev15.zip)
+1. Descarga el ZIP de scarpkit desde GitHub. Si trabajas desde el código fuente, ejecuta `python qgis_plugin/build_zip.py` para crear `dist/scarpkit_qgis.zip`. [Descargar scarpkit para QGIS](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0/scarpkit-qgis-0.2.0.zip)
 2. En QGIS abre **Complementos → Administrar e instalar complementos → Instalar desde ZIP** y selecciona ese archivo. Abre **Complementos → scarpkit**.
 3. Añade un GeoTIFF con CRS proyectado. En el panel elige el DEM y confirma la unidad de elevación según la fuente. El programa convierte distancias y elevaciones a metros. **Width** es el ancho total de la franja. Con ancho cero se muestrea una línea. **Step** es el espaciado máximo en ambos ejes.
 4. Pulsa **Dibujar transecto** y marca los dos extremos en el mapa. El primero corresponde a las distancias negativas del perfil. Para una sección perpendicular, elige la **Capa de fallas**, fija la **Estación (%)** y la **Longitud (m)** y pulsa **Usar o elegir línea de falla**. Si QGIS ya tiene una sola línea seleccionada en esa capa, el perfil se genera de inmediato. En los demás casos, haz clic en la traza en el mapa. El porcentaje se mide desde el inicio de la traza elegida.
