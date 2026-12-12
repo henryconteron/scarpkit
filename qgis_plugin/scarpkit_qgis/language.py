@@ -1,5 +1,8 @@
 """Translatable interface text, separate from identifiers in saved measurements."""
 
+import numbers
+import string
+
 from qgis.PyQt.QtWidgets import QLabel, QPushButton
 
 ES = {
@@ -85,7 +88,7 @@ ES = {
     "Drag across the upper surface in the profile.": "Arrastra sobre la superficie alta en el perfil.",
     "Drag across the lower surface in the profile.": "Arrastra sobre la superficie baja en el perfil.",
     "Point coverage appears when you move over the profile.": "Mueve el cursor sobre el perfil para ver la cobertura.",
-    "DEM coverage  {requested}/{requested} samples at every position": "Cobertura del DEM · {requested}/{requested} muestras en cada posición",
+    "DEM coverage · {requested}/{requested} samples at every position": "Cobertura del DEM · {requested}/{requested} muestras en cada posición",
     "Incomplete DEM coverage at {incomplete}/{positions} positions · minimum {minimum}/{requested} samples": (
         "Cobertura incompleta en {incomplete}/{positions} posiciones · mínimo de {minimum}/{requested} muestras"
     ),
@@ -291,9 +294,109 @@ ES.update({
 })
 
 
+ES.update({
+    "Upper surface (A)": "Superficie alta (A)", "Lower surface (B)": "Superficie baja (B)",
+    "Center (C)": "Centro (C)",
+    "Drag across the upper surface in the graph. Shortcut: A": (
+        "Arrastra sobre la superficie alta en la gráfica. Atajo: A"
+    ),
+    "Drag across the lower surface in the graph. Shortcut: B": (
+        "Arrastra sobre la superficie baja en la gráfica. Atajo: B"
+    ),
+    "Click in the graph where the fitted lines are compared. Shortcut: C": (
+        "Haz clic en la gráfica donde se comparan las rectas ajustadas. Atajo: C"
+    ),
+    "Undo": "Deshacer", "Redo": "Rehacer",
+    "Undo the last change to the windows or center (Ctrl+Z)": (
+        "Deshace el último cambio de ventanas o centro (Ctrl+Z)"
+    ),
+    "Redo the last undone change (Ctrl+Shift+Z)": "Rehace el último cambio deshecho (Ctrl+Shift+Z)",
+    "Profile and sampling": "Perfil y muestreo",
+    "Steps": "Pasos", "Transect": "Transecto", "Surfaces": "Superficies", "Center": "Centro",
+    "Review": "Revisar", "Export": "Exportar", "auto": "auto",
+    "{count} to check": "{count} por revisar",
+    "Distance from transect midpoint ({unit})": "Distancia desde el centro del transecto ({unit})",
+    "Distance from start ({unit})": "Distancia desde el inicio ({unit})",
+    "Result": "Resultado",
+    "Mark both surfaces to see the result.": "Marca las dos superficies para ver el resultado.",
+    "Vs = {value:.2f} ± {se:.2f} {unit}": "Vs = {value:.2f} ± {se:.2f} {unit}",
+    "1 standard error of the fits, conditional on the windows and center": (
+        "1 error estándar de los ajustes, condicionado a las ventanas y al centro"
+    ),
+    "Height H {height} · Max. slope {slope:.1f}° · Center {center:.2f} {unit}": (
+        "Altura H {height} · Pendiente máx. {slope:.1f}° · Centro {center:.2f} {unit}"
+    ),
+    "No review warnings": "Sin avisos de revisión",
+    "Review before exporting": "Revisa antes de exportar",
+    "Moving a window by one step changes Vs by more than the tolerance. Check that each window lies on one surface.": (
+        "Mover una ventana un paso cambia Vs más que la tolerancia. Comprueba que cada ventana quede sobre una sola superficie."
+    ),
+    "Some window shifts leave the profile or have too few samples, so the sensitivity range is partial.": (
+        "Algunos desplazamientos de ventana salen del perfil o tienen pocas muestras, así que el rango de sensibilidad es parcial."
+    ),
+    "The fitted lines are projected far beyond their windows. Small slope errors grow at the center.": (
+        "Las rectas se proyectan lejos de sus ventanas. Un error pequeño de pendiente crece en el centro."
+    ),
+    "The robust fit excluded at least 20% of a window. Look for vegetation, blocks or DEM artefacts.": (
+        "El ajuste robusto excluyó al menos el 20 % de una ventana. Busca vegetación, bloques o artefactos del DEM."
+    ),
+    "A window has only three or four samples, too few to screen outliers.": (
+        "Una ventana tiene solo tres o cuatro muestras, muy pocas para detectar valores atípicos."
+    ),
+    "Including the excluded samples changes Vs by more than two standard errors.": (
+        "Incluir las muestras excluidas cambia Vs en más de dos errores estándar."
+    ),
+    "At the center the upper fit lies below the lower fit. Check which surface is which.": (
+        "En el centro la recta alta queda por debajo de la baja. Revisa cuál superficie es cuál."
+    ),
+    "The automatic center lies at the edge of the scarp face. Set the center yourself.": (
+        "El centro automático cae en el borde de la cara del escarpe. Fija tú el centro."
+    ),
+    "The 95% range of the center position reaches a fitting window.": (
+        "El rango del 95 % de la posición del centro alcanza una ventana de ajuste."
+    ),
+    "The {side} surface: fits from its two halves disagree beyond the tolerance.": (
+        "Superficie {side}: los ajustes de sus dos mitades difieren más que la tolerancia."
+    ),
+    "Incomplete DEM coverage in {regions}.": "Cobertura incompleta del DEM en {regions}.",
+    "{source} · {length:,.1f} m · {dem}": "{source} · {length:,.1f} m · {dem}",
+})
+EN.update({
+    "Genera la serie a lo largo de la traza activa.": "Generate the series along the active trace.",
+    "Elige primero una traza: dibuja una línea, elígela en el mapa o usa la seleccionada.": (
+        "Choose a trace first: draw a line, pick it on the map or use the selected one."
+    ),
+    "Estás viendo una serie generada. Pulsa «Volver a la traza» para generar otra.": (
+        "You are browsing a generated series. Click “Return to trace” to generate another."
+    ),
+    "Todos": "All", "Ninguno": "None",
+    "Marca todos los transectos de la lista.": "Check every transect in the list.",
+    "Desmarca todos los transectos de la lista.": "Uncheck every transect in the list.",
+    "Vista previa de la salida actual": "Preview of the current output",
+})
+
+
+def _swap_separators(formatted):
+    # Spanish uses a decimal comma and a dot for thousands.
+    return formatted.translate(str.maketrans({",": ".", ".": ","}))
+
+
+class _SpanishNumbers(string.Formatter):
+    def format_field(self, value, format_spec):
+        formatted = super().format_field(value, format_spec)
+        if isinstance(value, numbers.Real) and not isinstance(value, bool):
+            return _swap_separators(formatted)
+        return formatted
+
+
+_SPANISH = _SpanishNumbers()
+
+
 def translate(language, source, /, **values):
     message = (ES if language == "es" else EN).get(source, source)
-    return message.format(**values) if values else message
+    if not values:
+        return message
+    return _SPANISH.format(message, **values) if language == "es" else message.format(**values)
 
 
 class Labels:

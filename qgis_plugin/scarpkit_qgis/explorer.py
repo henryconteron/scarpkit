@@ -59,6 +59,11 @@ class ProfileSource:
     title: str
     layer_id: str | None = None
     feature_id: int | None = None
+    label: str | None = None
+
+    @property
+    def display(self):
+        return self.label or self.title
 
 
 class DrawProfileTool(QgsMapToolEmitPoint):
@@ -93,7 +98,7 @@ class ProfileExplorer(QDockWidget):
         self.series_summary = None
         self.update_title()
         self.setObjectName("ScarpkitProfileExplorer")
-        self.setAllowedAreas(Qt.DockWidgetArea.BottomDockWidgetArea | Qt.DockWidgetArea.TopDockWidgetArea)
+        self.setAllowedAreas(Qt.DockWidgetArea.AllDockWidgetAreas)
         self.plugin = plugin
         self.canvas = plugin.canvas
         self.source = None
@@ -223,6 +228,7 @@ class ProfileExplorer(QDockWidget):
         self.labels.bind(self.limit_extent.setToolTip, "Conserva los transectos cuya línea o franja toca el ráster. Puede haber celdas sin datos.")
         row.addWidget(self.limit_extent)
         self.generate_button = self.add_button(row, "Generar transectos", self.generate)
+        self.generate_hint = "Elige primero una traza: dibuja una línea, elígela en el mapa o usa la seleccionada."
         self.guide_button = self.add_button(row, "Volver a la traza", self.restore_guide)
         self.guide_button.hide()
         self.active_transect = QComboBox()
@@ -245,7 +251,7 @@ class ProfileExplorer(QDockWidget):
         self.status = QLabel()
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
-        self.figure = Figure(layout="constrained")
+        self.figure = Figure(dpi=100, layout="constrained")
         self.graph = FigureCanvasQTAgg(self.figure)
         self.graph.setMinimumHeight(180)
         self.ax = self.figure.subplots()
@@ -323,6 +329,7 @@ class ProfileExplorer(QDockWidget):
     def retranslate(self):
         self.labels.refresh()
         self.update_title()
+        self.generate_button.setToolTip(self.text(self.generate_hint))
         self.orientation_changed()
         self.render_status()
         self.draw_profile()
@@ -409,7 +416,7 @@ class ProfileExplorer(QDockWidget):
     def feature_changed(self, fid, geometry):
         if self.source is not None and self.source.feature_id == fid:
             src = self.source
-            self.source = ProfileSource(QgsGeometry(geometry), src.crs, src.title, src.layer_id, fid)
+            self.source = ProfileSource(QgsGeometry(geometry), src.crs, src.title, src.layer_id, fid, src.label)
             self.update_profile()
 
     def feature_removed(self, fid):
@@ -605,11 +612,15 @@ class ProfileExplorer(QDockWidget):
         if self.canvas.mapTool() is self.draw_tool:
             self.restore_map_tool()
         title = f"{layer.name()} · {feature.id()}"
+        label = None
         if "estacion_m" in feature.fields().names():
             station = feature["estacion_m"]
             if isinstance(station, (int, float)):
                 title += f" · estación {station:g} m"
-        self.source = ProfileSource(feature.geometry(), layer.crs(), title, layer.id(), feature.id())
+                if self.is_temporary_series(layer):
+                    # Show the short transect label; exports keep the full title.
+                    label = f"T{feature.id():02d} · estación {station:g} m"
+        self.source = ProfileSource(feature.geometry(), layer.crs(), title, layer.id(), feature.id(), label)
         self.active_transect.setCurrentIndex(self.active_transect.findData(feature.id()))
         self.update_profile()
 
@@ -630,17 +641,27 @@ class ProfileExplorer(QDockWidget):
                     self.width.value(), self.step.value(),
                 )
             except (ValueError, RuntimeError, QgsCsException) as exc:
-                self.set_status("{source} · {detail}", source_title=source.title, detail=str(exc))
+                self.set_status("{source} · {detail}", source_title=source.display, detail=str(exc))
             else:
                 gaps = np.count_nonzero(
                     self.swath.valid_sample_counts < self.swath.requested_samples_per_position
                 )
+                name = dem.name()
                 self.set_status(
-                    "{source} · {length:,.1f} m · DEM {dem}", source_title=source.title,
-                    length=self.path.length, dem=dem.name(), gaps=gaps,
+                    "{source} · {length:,.1f} m · {dem}", source_title=source.display,
+                    length=self.path.length, gaps=gaps,
+                    dem=name if "dem" in name.casefold() else f"DEM {name}",
                 )
         browsing_series = self.active_transect_layer() is not None
         self.generate_button.setEnabled(self.path is not None and not browsing_series)
+        self.generate_hint = (
+            "Estás viendo una serie generada. Pulsa «Volver a la traza» para generar otra."
+            if browsing_series
+            else "Elige primero una traza: dibuja una línea, elígela en el mapa o usa la seleccionada."
+            if self.path is None
+            else "Genera la serie a lo largo de la traza activa."
+        )
+        self.generate_button.setToolTip(self.text(self.generate_hint))
         self.measure_button.setEnabled(self.swath is not None and self.path.is_straight)
         self.draw_profile()
         self.draw_line()

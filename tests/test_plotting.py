@@ -132,3 +132,22 @@ def test_plot_measurement_rejects_mismatched_columns():
         assert "arreglos 1D de igual longitud" in str(exc)
     else:
         raise AssertionError("plot_measurement accepted mismatched columns")
+
+
+def test_plot_scarp_can_leave_the_summary_box_out():
+    """La interfaz de QGIS muestra el resumen fuera de la gráfica."""
+    x = np.linspace(-50, 50, 201)
+    z = 1.25 * (1.0 - erf(x / 3.0))
+    swath = sk.SwathProfile(
+        distance=x, mean=z, median=z, std=np.full_like(z, 0.15),
+        min=z - 0.3, max=z + 0.3, width=30.0, azimuth_deg=90.0,
+    )
+    metrics = sk.measure_scarp(x, z, upper_range=(-45, -15), lower_range=(15, 45))
+    kwargs = dict(swath=swath, metrics=metrics, upper_range=(-45, -15), lower_range=(15, 45))
+
+    _, with_box = sk.plot_scarp(**kwargs)
+    _, without_box = sk.plot_scarp(**kwargs, stats_box=False)
+
+    assert any("1 SE" in t.get_text() for t in with_box.texts)
+    assert not any("1 SE" in t.get_text() for t in without_box.texts)
+    plt.close("all")

@@ -13,4 +13,4 @@ tracker=https://github.com/henryconteron/scarpkit/issues
 category=Analysis
 experimental=False
 tags=fault,scarp,morphometry,DEM,profile,swath,transect,geomorphology,tectonics,paleoseismology
-changelog=0.2.0: First stable release. Profile, transect series, scarp measurement and export in one panel; reproducible JSON with fit windows, center, uncertainty and review flags.
+changelog=0.2.0: First stable release. Profile, transect series, scarp measurement and export in one panel; reproducible JSON with fit windows, center, uncertainty and review flags. Measurement panel: mode buttons with A/B/C shortcuts, undo/redo, result box with explained review warnings, step line, distance from start on a second axis, collapsible profile settings and a fixed action bar. Export: All/None and an inline preview. Spanish interface uses decimal commas.

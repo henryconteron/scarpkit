@@ -7,14 +7,19 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from matplotlib.widgets import SpanSelector
 from qgis.core import QgsCsException, QgsMapLayerProxyModel, QgsPointXY, QgsProject
-from qgis.gui import QgsMapLayerComboBox
-from qgis.PyQt.QtCore import QSignalBlocker, Qt, QTimer
+from qgis.gui import QgsCollapsibleGroupBox, QgsMapLayerComboBox
+from qgis.PyQt.QtCore import QEvent, QSignalBlocker, QSize, Qt, QTimer, pyqtSignal
+from qgis.PyQt.QtGui import QKeySequence, QPalette
 from qgis.PyQt.QtWidgets import (
+    QAbstractSpinBox,
+    QBoxLayout,
+    QButtonGroup,
     QComboBox,
     QDockWidget,
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -39,12 +44,138 @@ from .review import (
 from .session import ARRAYS, OPTIONS, read_session, save_session
 
 
+UPPER_COLOR, LOWER_COLOR, CENTER_COLOR = "#387c81", "#b47a24", "#686868"
+# Status colours for light and dark QGIS themes.
+TONES = {
+    False: {"ok": "#2e7d32", "warn": "#b9770e", "severe": "#c0392b", "todo": "#8a8a8a"},
+    True: {"ok": "#81c784", "warn": "#f0b429", "severe": "#ef5350", "todo": "#9e9e9e"},
+}
+SEVERE = {"surface order reversed", "fit sensitive to exclusions", "window sensitivity"}
+EXPLANATIONS = {
+    "window sensitivity": "Moving a window by one step changes Vs by more than the tolerance. "
+                          "Check that each window lies on one surface.",
+    "incomplete window shifts": "Some window shifts leave the profile or have too few samples, "
+                                "so the sensitivity range is partial.",
+    "long extrapolation": "The fitted lines are projected far beyond their windows. "
+                          "Small slope errors grow at the center.",
+    "many excluded samples": "The robust fit excluded at least 20% of a window. "
+                             "Look for vegetation, blocks or DEM artefacts.",
+    "too few samples for screening": "A window has only three or four samples, too few to screen outliers.",
+    "fit sensitive to exclusions": "Including the excluded samples changes Vs by more than two standard errors.",
+    "surface order reversed": "At the center the upper fit lies below the lower fit. Check which surface is which.",
+    "center at face boundary": "The automatic center lies at the edge of the scarp face. Set the center yourself.",
+    "95% center range crosses fit windows": "The 95% range of the center position reaches a fitting window.",
+}
+
+
+class TrimmedSpinBox(QDoubleSpinBox):
+    """Show 900 instead of 900.000 while keeping the configured precision."""
+
+    def textFromValue(self, value):
+        locale = self.locale()
+        text = locale.toString(float(value), "f", self.decimals())
+        text = text.replace(locale.groupSeparator(), "")
+        point = locale.decimalPoint()
+        if point in text:
+            text = text.rstrip("0").rstrip(point)
+        return text
+
+
+class ModeButtons(QWidget):
+    """Exclusive buttons with the combo box API the rest of the panel uses."""
+
+    currentIndexChanged = pyqtSignal(int)
+
+    def __init__(self, labels, items):
+        super().__init__()
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+        self.values = []
+        for index, (label, value, color, tip) in enumerate(items):
+            button = labels.button(label)
+            button.setCheckable(True)
+            labels.bind(button.setToolTip, tip)
+            red, green, blue = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+            button.setStyleSheet(
+                f"QPushButton:checked {{ background-color: rgba({red}, {green}, {blue}, 90);"
+                f" border: 2px solid {color}; border-radius: 3px; font-weight: bold; padding: 3px 8px; }}"
+            )
+            button.toggled.connect(lambda checked, i=index: checked and self.currentIndexChanged.emit(i))
+            self.group.addButton(button, index)
+            self.values.append(value)
+            layout.addWidget(button)
+        self.group.button(0).setChecked(True)
+
+    def buttons(self):
+        return self.group.buttons()
+
+    def count(self):
+        return len(self.values)
+
+    def currentIndex(self):
+        return self.group.checkedId()
+
+    def currentData(self):
+        index = self.group.checkedId()
+        return self.values[index] if index >= 0 else None
+
+    def findData(self, value):
+        return self.values.index(value) if value in self.values else -1
+
+    def setCurrentIndex(self, index):
+        if 0 <= index < len(self.values):
+            self.group.button(index).setChecked(True)
+
+
 def number(value, minimum=0.0, maximum=100000.0, decimals=3):
-    box = QDoubleSpinBox()
+    box = TrimmedSpinBox()
     box.setDecimals(decimals)
     box.setRange(minimum, maximum)
     box.setValue(value)
     return box
+
+
+class GraphCanvas(FigureCanvasQTAgg):
+    """Canvas with a fixed preferred size.
+
+    Matplotlib's canvas reports its current pixel size as its size hint, so
+    inside a scroll area it keeps the height it once had and pushes the
+    result and the notes out of view. A fixed hint lets it fill the free space.
+    """
+
+    def sizeHint(self):
+        return QSize(560, 340)
+
+    def minimumSizeHint(self):
+        return QSize(320, 300)
+
+
+class GraphArea(QWidget):
+    """Graph and result box: side by side when wide, result on top when narrow."""
+
+    WIDE = 980
+    RESULT_WIDTH = 330
+
+    def __init__(self, graph, results):
+        super().__init__()
+        self.results = results
+        self.box = QBoxLayout(QBoxLayout.Direction.BottomToTop, self)
+        self.box.setContentsMargins(0, 0, 0, 0)
+        self.box.addWidget(graph, 1)
+        self.box.addWidget(results, 0)
+
+    def resizeEvent(self, event):
+        wide = event.size().width() >= self.WIDE
+        direction = (
+            QBoxLayout.Direction.LeftToRight if wide else QBoxLayout.Direction.BottomToTop
+        )
+        if self.box.direction() != direction:
+            self.box.setDirection(direction)
+        self.results.setMinimumWidth(self.RESULT_WIDTH if wide else 0)
+        self.results.setMaximumWidth(self.RESULT_WIDTH if wide else 16777215)
+        super().resizeEvent(event)
 
 
 class ScarpPanel(QDockWidget):
@@ -69,23 +200,38 @@ class ScarpPanel(QDockWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidget(content)
-        self.setWidget(scroll)
+        # The scroll area holds the setup and the graph. The action bar stays visible below it.
+        shell = QWidget()
+        shell_layout = QVBoxLayout(shell)
+        shell_layout.setContentsMargins(0, 0, 0, 0)
+        shell_layout.addWidget(scroll, 1)
+        self.setWidget(shell)
         layout = QVBoxLayout(content)
+        self.steps = QLabel()
+        self.steps.setTextFormat(Qt.TextFormat.RichText)
+        self.steps.setWordWrap(True)
+        layout.addWidget(self.steps)
         session_row = QHBoxLayout()
         self.open_session_button = self.labels.button("Open session…")
         self.save_session_button = self.labels.button("Save session…")
         self.open_session_button.clicked.connect(self.open_session_dialog)
         self.save_session_button.clicked.connect(self.save_session_dialog)
         self.save_session_button.setEnabled(False)
+        self.profile_list = QComboBox()
+        self.profile_list.activated[int].connect(self.activate_profile)
+        session_row.addWidget(self.profile_list, 1)
         session_row.addWidget(self.open_session_button)
         session_row.addWidget(self.save_session_button)
         layout.addLayout(session_row)
-        self.profile_list = QComboBox()
-        self.profile_list.activated[int].connect(self.activate_profile)
-        layout.addWidget(self.profile_list)
+
+        self.setup_box = QgsCollapsibleGroupBox()
+        self.setup_box.setSaveCollapsedState(False)
+        setup = QVBoxLayout(self.setup_box)
+        layout.addWidget(self.setup_box)
         form = QFormLayout()
-        layout.addLayout(form)
+        setup.addLayout(form)
 
         self.dem = QgsMapLayerComboBox()
         self.dem.setFilters(QgsMapLayerProxyModel.Filter.RasterLayer)
@@ -94,7 +240,6 @@ class ScarpPanel(QDockWidget):
         self.band = QSpinBox()
         self.band.setRange(1, 1)
         form.addRow(self.labels.label("DEM"), self.dem)
-        dem_units = QHBoxLayout()
         sampling = QHBoxLayout()
         self.elevation_unit = QComboBox()
         self.labels.item(self.elevation_unit, "Confirm unit")
@@ -102,26 +247,15 @@ class ScarpPanel(QDockWidget):
             self.labels.item(self.elevation_unit, unit, unit)
         self.width = number(0)
         self.step = number(1, minimum=0.001)
-        for row, label, field in (
-            (dem_units, "Band", self.band),
-            (dem_units, "Elevation unit", self.elevation_unit),
-            (sampling, "Width (m)", self.width),
-            (sampling, "Step (m)", self.step),
+        for label, field in (
+            ("Band", self.band),
+            ("Elevation unit", self.elevation_unit),
+            ("Width (m)", self.width),
+            ("Step (m)", self.step),
         ):
-            row.addWidget(self.labels.label(label))
-            row.addWidget(field)
-        layout.addLayout(dem_units)
-        layout.addLayout(sampling)
-
-        draw_row = QHBoxLayout()
-        draw = self.labels.button("Draw transect")
-        draw.clicked.connect(self.draw)
-        self.resample = self.labels.button("Resample transect")
-        self.resample.setEnabled(False)
-        self.resample.clicked.connect(self.resample_profile)
-        draw_row.addWidget(draw)
-        draw_row.addWidget(self.resample)
-        layout.addLayout(draw_row)
+            sampling.addWidget(self.labels.label(label))
+            sampling.addWidget(field, 1)
+        setup.addLayout(sampling)
 
         self.fault = QgsMapLayerComboBox()
         self.fault.setFilters(QgsMapLayerProxyModel.Filter.LineLayer)
@@ -133,35 +267,46 @@ class ScarpPanel(QDockWidget):
         station_row = QHBoxLayout()
         self.station = number(50, maximum=100, decimals=2)
         self.length = number(200, minimum=0.001)
-        station_button = self.labels.button("Use or pick fault line")
-        self.labels.bind(station_button.setToolTip, "Uses a single selected line. Otherwise, click a line on the map.")
-        station_button.clicked.connect(lambda: self.use_fault())
         for label, field in (
             ("Station (%)", self.station),
             ("Length (m)", self.length),
         ):
             station_row.addWidget(self.labels.label(label))
-            station_row.addWidget(field)
+            station_row.addWidget(field, 1)
         station_form.addRow(station_row)
-        station_form.addRow(station_button)
-        layout.addLayout(station_form)
+        setup.addLayout(station_form)
+
+        draw_row = QHBoxLayout()
+        draw = self.labels.button("Draw transect")
+        draw.clicked.connect(self.draw)
+        self.resample = self.labels.button("Resample transect")
+        self.resample.setEnabled(False)
+        self.resample.clicked.connect(self.resample_profile)
+        station_button = self.labels.button("Use or pick fault line")
+        self.labels.bind(station_button.setToolTip, "Uses a single selected line. Otherwise, click a line on the map.")
+        station_button.clicked.connect(lambda: self.use_fault())
+        draw_row.addWidget(station_button)
+        draw_row.addWidget(draw)
+        draw_row.addWidget(self.resample)
+        setup.addLayout(draw_row)
 
         choices = QHBoxLayout()
-        self.selection = QComboBox()
-        for label, value in (
-            ("Drag upper window", "upper"),
-            ("Drag lower window", "lower"),
-            ("Click measurement center", "center"),
-        ):
-            self.labels.item(self.selection, label, value)
+        self.selection = ModeButtons(self.labels, (
+            ("Upper surface (A)", "upper", UPPER_COLOR,
+             "Drag across the upper surface in the graph. Shortcut: A"),
+            ("Lower surface (B)", "lower", LOWER_COLOR,
+             "Drag across the lower surface in the graph. Shortcut: B"),
+            ("Center (C)", "center", CENTER_COLOR,
+             "Click in the graph where the fitted lines are compared. Shortcut: C"),
+        ))
         self.auto_center = self.labels.button("Auto center")
         self.auto_center.clicked.connect(self.use_auto_center)
         self.method = QComboBox()
         self.labels.item(self.method, "Robust fit", "robust")
         self.labels.item(self.method, "Least squares", "ols")
-        choices.addWidget(self.selection)
-        choices.addWidget(self.auto_center)
-        choices.addWidget(self.method)
+        choices.addWidget(self.selection, 3)
+        choices.addWidget(self.auto_center, 1)
+        choices.addWidget(self.method, 1)
         layout.addLayout(choices)
 
         review_form = QFormLayout()
@@ -223,13 +368,22 @@ class ScarpPanel(QDockWidget):
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
 
-        self.figure = Figure(figsize=(6.5, 4.5), layout="constrained")
-        self.graph = FigureCanvasQTAgg(self.figure)
+        self.figure = Figure(figsize=(6.5, 4.5), dpi=100, layout="constrained")
+        self.graph = GraphCanvas(self.figure)
         self.graph.setMinimumHeight(300)
         self.graph.mpl_connect("button_press_event", self.graph_clicked)
         self.graph.mpl_connect("motion_notify_event", self.show_cursor_coverage)
         self.graph.mpl_connect("axes_leave_event", self.show_cursor_coverage)
-        layout.addWidget(self.graph, stretch=1)
+        self.results = QLabel()
+        self.results.setTextFormat(Qt.TextFormat.RichText)
+        self.results.setWordWrap(True)
+        self.results.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self.results.setFrameShape(QFrame.Shape.StyledPanel)
+        self.results.setMargin(6)
+        self.labels.bind(self.results.setToolTip,
+                         "1 standard error of the fits, conditional on the windows and center")
+        self.graph_area = GraphArea(self.graph, self.results)
+        layout.addWidget(self.graph_area, stretch=1)
         self.coverage = QLabel()
         self.coverage.setWordWrap(True)
         self.cursor_coverage = QLabel()
@@ -239,21 +393,40 @@ class ScarpPanel(QDockWidget):
         self.notes.textChanged.connect(self.save_notes)
         self.labels.bind(self.notes.setPlaceholderText, "Additional notes")
         layout.addWidget(self.notes)
-        evidence_row = QHBoxLayout()
+
+        actions = QHBoxLayout()
+        actions.setContentsMargins(9, 4, 9, 6)
+        self.undo_button = self.labels.button("Undo")
+        self.labels.bind(self.undo_button.setToolTip, "Undo the last change to the windows or center (Ctrl+Z)")
+        self.undo_button.clicked.connect(self.undo)
+        self.redo_button = self.labels.button("Redo")
+        self.labels.bind(self.redo_button.setToolTip, "Redo the last undone change (Ctrl+Shift+Z)")
+        self.redo_button.clicked.connect(self.redo)
         self.evidence_button = self.labels.button("Evidence…")
         self.evidence_button.clicked.connect(self.document_evidence)
         self.keep_button = self.labels.button("Keep as alternative…")
         self.keep_button.clicked.connect(self.keep_alternative)
         self.compare_button = self.labels.button("Compare…")
         self.compare_button.clicked.connect(self.show_comparison)
-        for button in (self.evidence_button, self.keep_button, self.compare_button):
-            evidence_row.addWidget(button)
-        layout.addLayout(evidence_row)
-        self.update_review_controls()
         self.export = self.labels.button("Export measurement")
         self.export.setEnabled(False)
+        self.export.setDefault(True)
+        font = self.export.font()
+        font.setBold(True)
+        self.export.setFont(font)
         self.export.clicked.connect(self.save)
-        layout.addWidget(self.export)
+        for button in (self.undo_button, self.redo_button):
+            actions.addWidget(button)
+        actions.addStretch()
+        for button in (self.evidence_button, self.keep_button, self.compare_button, self.export):
+            actions.addWidget(button)
+        shell_layout.addLayout(actions)
+        self.history, self.future = [], []
+        self.exported = False
+        self.warning_count = 0
+        self.update_review_controls()
+        for widget in (shell, *shell.findChildren(QWidget)):
+            widget.installEventFilter(self)
 
         self.dem.layerChanged.connect(self.dem_changed)
         self.band.valueChanged.connect(self.band_changed)
@@ -270,6 +443,42 @@ class ScarpPanel(QDockWidget):
         self.set_status("Select a projected DEM and confirm its elevation unit.")
         self.draw_graph()
 
+    KEYS = {
+        Qt.Key.Key_A: ("mode", "upper"),
+        Qt.Key.Key_B: ("mode", "lower"),
+        Qt.Key.Key_C: ("mode", "center"),
+    }
+
+    def key_action(self, obj, event):
+        """Return the panel action for a key press, leaving text fields their own keys."""
+        if isinstance(obj, (QLineEdit, QAbstractSpinBox)) or (
+            isinstance(obj, QComboBox) and obj.isEditable()
+        ):
+            return None
+        if event.matches(QKeySequence.StandardKey.Undo):
+            return self.undo
+        if event.matches(QKeySequence.StandardKey.Redo) or (
+            event.key() == Qt.Key.Key_Z
+            and event.modifiers() == (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+        ):
+            return self.redo
+        if event.modifiers() in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.KeypadModifier):
+            entry = self.KEYS.get(event.key())
+            if entry and self.swath is not None:
+                return lambda: self.selection.setCurrentIndex(self.selection.findData(entry[1]))
+        return None
+
+    def eventFilter(self, obj, event):
+        # Claim the panel keys before QGIS shortcuts such as Ctrl+Z for layer edits.
+        if event.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress):
+            action = self.key_action(obj, event)
+            if action is not None:
+                event.accept()
+                if event.type() == QEvent.Type.KeyPress:
+                    action()
+                return True
+        return super().eventFilter(obj, event)
+
     def closeEvent(self, event):
         self.plugin.cancel_capture()
         self.plugin.clear_map()
@@ -279,6 +488,7 @@ class ScarpPanel(QDockWidget):
         self.labels.refresh()
         self.update_profile_list()
         self.update_review_controls()
+        self.update_setup_title()
         message, error, values = self.status_message
         self.set_status(message, error=error, **values)
         self.draw_graph()
@@ -298,6 +508,7 @@ class ScarpPanel(QDockWidget):
         self.profile_key = None
         self.swath = self.metrics = None
         self.review = None
+        self.reset_history()
         self.notes.clear()
         self.update_review_controls()
         self.export.setEnabled(False)
@@ -382,6 +593,7 @@ class ScarpPanel(QDockWidget):
         if not preserve_picks:
             self.windows.clear()
             self.center = None
+            self.reset_history()
         try:
             self.validate_inputs()
             transect = self.plugin.transect(start, end)
@@ -420,6 +632,7 @@ class ScarpPanel(QDockWidget):
             return
         if not preserve_picks:
             self._missing_fault_id = ""
+        self.setup_box.setCollapsed(True)
         self.profile_key = profile_key
         self.review = ProfileReview()
         self.notes.setText(self.review.notes)
@@ -460,6 +673,7 @@ class ScarpPanel(QDockWidget):
                 ax=self.ax,
                 show_windows=True,
                 text=self.text,
+                stats_box=False,
             )
         else:
             self.ax.plot(self.swath.distance, self.swath.mean, color="#045a8d")
@@ -474,9 +688,10 @@ class ScarpPanel(QDockWidget):
                 )
             if self.center is not None:
                 self.ax.axvline(self.center, color="#686868", ls=":")
-            self.ax.set(xlabel=self.text("Distance across transect (m)"), ylabel=self.text("Elevation (m)"))
+            self.ax.set(ylabel=self.text("Elevation (m)"))
             self.ax.grid(alpha=0.2)
         if self.swath is not None:
+            self.label_distance_axes()
             self.selector = SpanSelector(
                 self.ax,
                 self.select_window,
@@ -486,6 +701,8 @@ class ScarpPanel(QDockWidget):
                 props={"facecolor": "#387c81", "alpha": 0.25},
             )
             self.update_selection()
+        self.update_results()
+        self.update_steps()
         self.graph.draw_idle()
 
     def update_coverage(self):
@@ -501,7 +718,7 @@ class ScarpPanel(QDockWidget):
         if not profile["incomplete_positions"]:
             self.coverage.setStyleSheet("")
             self.coverage.setText(
-                self.text("DEM coverage  {requested}/{requested} samples at every position", requested=requested)
+                self.text("DEM coverage · {requested}/{requested} samples at every position", requested=requested)
             )
             return
         text = self.text(
@@ -552,6 +769,7 @@ class ScarpPanel(QDockWidget):
         side = self.selection.currentData()
         if side == "center" or first == last:
             return
+        self.push_history()
         self.windows[side] = (first, last)
         if side == "upper" and "lower" not in self.windows:
             self.selection.setCurrentIndex(self.selection.findData("lower"))
@@ -564,6 +782,7 @@ class ScarpPanel(QDockWidget):
             and event.button == 1
             and self.selection.currentData() == "center"
         ):
+            self.push_history()
             self.center = event.xdata
             self.schedule_refresh()
 
@@ -575,6 +794,8 @@ class ScarpPanel(QDockWidget):
         QTimer.singleShot(0, self.refresh)
 
     def use_auto_center(self):
+        if self.center is not None:
+            self.push_history()
         self.center = None
         self.refresh()
 
@@ -591,6 +812,7 @@ class ScarpPanel(QDockWidget):
         except ValueError as exc:
             self.set_status(str(exc), error=True)
             return
+        self.push_history()
         self.windows = windows
         self.center = center
         self.refresh()
@@ -625,6 +847,170 @@ class ScarpPanel(QDockWidget):
         self.update_review_controls()
         self.draw_graph()
 
+    def reset_history(self):
+        self.history.clear()
+        self.future.clear()
+        self.exported = False
+        if hasattr(self, "undo_button"):
+            self.update_review_controls()
+
+    def snapshot(self):
+        return dict(self.windows), self.center
+
+    def push_history(self):
+        self.history.append(self.snapshot())
+        del self.history[:-50]
+        self.future.clear()
+        self.update_review_controls()
+
+    def restore_snapshot(self, state):
+        self.windows, self.center = dict(state[0]), state[1]
+        self.refresh()
+
+    def undo(self):
+        if self.history and self.swath is not None:
+            self.future.append(self.snapshot())
+            self.restore_snapshot(self.history.pop())
+
+    def redo(self):
+        if self.future and self.swath is not None:
+            self.history.append(self.snapshot())
+            self.restore_snapshot(self.future.pop())
+
+    def label_distance_axes(self):
+        """Name the midpoint-based axis and show distance from the start of the line on top."""
+        unit = self.swath.unit or "m"
+        self.ax.set_xlabel(self.text("Distance from transect midpoint ({unit})", unit=unit))
+        offset = -float(self.swath.distance[0])
+        top = self.ax.secondary_xaxis(
+            "top", functions=(lambda x: x + offset, lambda x: x - offset)
+        )
+        top.set_xlabel(self.text("Distance from start ({unit})", unit=unit), fontsize=9, color="#596870")
+        top.tick_params(labelsize=8, colors="#596870")
+
+    def update_setup_title(self):
+        layer = self.dem.currentLayer()
+        title = self.text("Profile and sampling")
+        if layer is not None:
+            title += f" · {layer.name()}"
+            if self.swath is not None:
+                title += " · " + self.text("{value:g} {unit}", value=self.swath.width, unit=self.swath.unit or "m")
+        self.setup_box.setTitle(title)
+
+    def tones(self):
+        return TONES[self.palette().color(QPalette.ColorRole.Window).lightness() < 128]
+
+    def update_steps(self):
+        unit_ok = self.dem.currentLayer() is not None and self.elevation_unit.currentIndex() > 0
+        has_profile = self.swath is not None
+        surfaces = len(self.windows)
+        measured = self.metrics is not None
+        center = (
+            self.text("auto") if measured and self.center is None
+            else None
+        )
+        steps = [
+            ("DEM", unit_ok, None),
+            ("Transect", has_profile, None),
+            ("Surfaces", surfaces == 2, f"{surfaces}/2" if has_profile and surfaces < 2 else None),
+            ("Center", measured, center),
+            ("Review", measured and not self.warning_count,
+             self.text("{count} to check", count=self.warning_count)
+             if measured and self.warning_count else None),
+            ("Export", self.exported, None),
+        ]
+        current = next((i for i, (_, done, _) in enumerate(steps) if not done), len(steps))
+        tone = self.tones()
+        parts = []
+        for i, (name, done, extra) in enumerate(steps, 1):
+            label = f"{i} {self.text(name)}" + (f" ({extra})" if extra else "")
+            if done:
+                parts.append(f"<span style='color:{tone['ok']};'>✓ {label}</span>")
+            elif i - 1 == current and name == "Review":
+                parts.append(f"<b style='color:{tone['warn']};'>▸ {label}</b>")
+            elif i - 1 == current:
+                parts.append(f"<b>▸ {label}</b>")
+            else:
+                parts.append(f"<span style='color:{tone['todo']};'>{label}</span>")
+        self.steps.setText(" &nbsp;·&nbsp; ".join(parts))
+        self.update_setup_title()
+
+    def update_results(self):
+        self.warning_count = 0
+        if self.swath is None:
+            self.results.hide()
+            return
+        self.results.show()
+        if self.metrics is None:
+            self.results.setText(self.text("Mark both surfaces to see the result."))
+            return
+        m = self.metrics
+        unit = self.swath.unit or "m"
+        height = (
+            self.text("{value:.2f} {unit}", value=m.scarp_height, unit=unit)
+            if np.isfinite(m.scarp_height) else self.text("undefined")
+        )
+        lines = [
+            "<span style='font-size:13pt;'><b>"
+            + self.text("Vs = {value:.2f} ± {se:.2f} {unit}", value=m.vertical_separation,
+                        se=m.uncertainty, unit=unit)
+            + f"</b></span> ({self.text('1 SE')})",
+            self.text("Height H {height} · Max. slope {slope:.1f}° · Center {center:.2f} {unit}",
+                      height=height, slope=m.max_slope_deg, center=m.scarp_center, unit=unit),
+        ]
+        stability = m.stability
+        if stability is not None:
+            lines.append(self.text(
+                "Window shifts ({count}/9): {low:.2f}–{high:.2f} {unit} at ±{step:.3g} {unit}",
+                count=stability.valid_combinations, low=stability.minimum,
+                high=stability.maximum, unit=unit, step=stability.step,
+            ))
+            if stability.center_range_minimum is not None:
+                lines.append(self.text(
+                    "Moving center between windows (fixed fits): {low:.2f}–{high:.2f} {unit}",
+                    low=stability.center_range_minimum, high=stability.center_range_maximum, unit=unit,
+                ))
+        if m.spatial_uncertainty is not None:
+            lines.append(f"{self.text('Spatial model SD')}: "
+                         + self.text("{value:.3g} {unit}", value=m.spatial_uncertainty.standard_error, unit=unit))
+        if m.center_uncertainty is not None:
+            lines.append(f"{self.text('Spatial + center model SD')}: "
+                         + self.text("{value:.3g} {unit}", value=m.center_uncertainty.standard_error, unit=unit))
+        warnings = []
+        tone = self.tones()
+        reasons = list(stability.reasons) if stability is not None else []
+        if m.center_uncertainty is not None:
+            reasons += list(m.center_uncertainty.reasons)
+        for reason in reasons:
+            color = tone["severe"] if reason in SEVERE else tone["warn"]
+            detail = self.text(EXPLANATIONS[reason]) if reason in EXPLANATIONS else ""
+            warnings.append((color, self.text(reason), detail))
+        if m.surface_review is not None:
+            for side_name, side in (("upper", m.surface_review.upper), ("lower", m.surface_review.lower)):
+                if side.status == "sensitive":
+                    warnings.append((tone["warn"], self.text("Surface halves (tolerance {value:.3g} {unit})",
+                                                          value=m.surface_review.tolerance, unit=unit),
+                                     self.text("The {side} surface: fits from its two halves disagree beyond the tolerance.",
+                                               side=self.text(side_name))))
+        coverage = self.swath.coverage_summary(self.windows.get("upper"), self.windows.get("lower"))
+        affected = [
+            self.text(name.replace("_", " "))
+            for name, region in coverage["regions"].items()
+            if name != "profile" and region["incomplete_positions"]
+        ]
+        if affected:
+            warnings.append((tone["warn"], self.text("Incomplete DEM coverage in {regions}.",
+                                                  regions=", ".join(affected)), ""))
+        self.warning_count = len(warnings)
+        if warnings:
+            lines.append(f"<b>{self.text('Review before exporting')}</b>")
+            for color, title, detail in warnings:
+                lines.append(f"<span style='color:{color};'>●</span> <b>{title}</b>"
+                             + (f" · {detail}" if detail else ""))
+        else:
+            lines.append(f"<span style='color:{tone['ok']};'>●</span> {self.text('No review warnings')}")
+        self.results.setText("<br>".join(lines))
+
     def measurement_parameters(self):
         return {
             "upper_range": self.windows.get("upper"),
@@ -644,6 +1030,8 @@ class ScarpPanel(QDockWidget):
         self.keep_button.setEnabled(self.metrics is not None)
         self.compare_button.setEnabled(count > 0)
         self.compare_button.setText(self.text("Compare ({count})…", count=count) if count else self.text("Compare…"))
+        self.undo_button.setEnabled(bool(self.history) and self.swath is not None)
+        self.redo_button.setEnabled(bool(self.future) and self.swath is not None)
 
     def document_evidence(self):
         evidence = edit_evidence(self, self.review.evidence, self.metadata, text=self.text)
@@ -740,6 +1128,8 @@ class ScarpPanel(QDockWidget):
         self.geometry = (meta["start"], meta["end"], placement)
         self.resample.setEnabled(layer is not None)
         self.plugin.draw_transect(self.plugin.transect(*self.geometry[:2]), self.crs, meta["horizontal_unit_to_m"])
+        self.reset_history()
+        self.setup_box.setCollapsed(True)
         self.refresh()
         self.update_profile_list()
 
@@ -794,6 +1184,8 @@ class ScarpPanel(QDockWidget):
         except (OSError, ValueError, RuntimeError) as exc:
             self.set_status("Could not export. {detail}", detail=exc, error=True)
         else:
+            self.exported = True
+            self.update_steps()
             self.set_status("Saved to {path}", path=destination)
 
     def export_to(self, parent):
