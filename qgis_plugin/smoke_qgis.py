@@ -348,7 +348,12 @@ def verify_explorer(iface, dem):
     output = explorer.output
     assert output.origin.currentData() == "series"
     assert output.selected_ids() == [stations[1].id()]
-    for i in (2, 3):
+    assert not output.list_buttons.isHidden()
+    output.check_all.click()
+    assert output.selected_ids() == [f.id() for f in stations]
+    output.check_none.click()
+    assert output.selected_ids() == [] and series.selectedFeatureIds() == []
+    for i in (1, 2, 3):
         output.features.item(i).setCheckState(Qt.CheckState.Checked)
     with TemporaryDirectory() as directory:
         pdf = Path(directory) / "sections.pdf"
@@ -691,6 +696,7 @@ def run(work):
     screenshot = os.environ.get("SCARPKIT_QGIS_SCREENSHOT")
     if screenshot:
         assert main_window.grab().save(screenshot)
+    verify_interface(plugin, panel)
     print("Synthetic transect 3.00 m, Teton 149.80 m, all four exports verified.")
 
     demo_zip = os.environ.get("SCARPKIT_LOST_RIVER_DEMO")
@@ -704,6 +710,50 @@ def run(work):
     main_window.close()
     project.clear()
     QgsApplication.processEvents()
+
+
+def verify_interface(plugin, panel):
+    """Mode keys, undo/redo, the result box, the step line and Spanish numbers."""
+    from scarpkit_qgis.language import translate
+    from scarpkit_qgis.panel import number
+
+    assert translate("es", "{value:.2f} {unit}", value=1234.5, unit="m") == "1234,50 m"
+    assert translate("es", "{source} · {length:,.1f} m · {dem}",
+                     source="Línea", length=1400, dem="DEM x") == "Línea · 1.400,0 m · DEM x"
+    assert translate("en", "{value:.2f} {unit}", value=1234.5, unit="m") == "1234.50 m"
+    assert number(1.5).text() == "1.5" and number(1200).text() == "1200"
+    original = dict(panel.windows), panel.center
+    value = panel.metrics.vertical_separation
+    assert "149.80" in panel.results.text() and "Review before exporting" in panel.results.text()
+    assert panel.warning_count >= 1 and "5 Review" in panel.steps.text()
+    assert "Profile and sampling · Teton DEM · 400 m" in panel.setup_box.title()
+    assert panel.ax.get_xlabel() == "Distance from transect midpoint (m)"
+    graph = panel.graph
+    for key, mode in ((Qt.Key.Key_B, "lower"), (Qt.Key.Key_C, "center"), (Qt.Key.Key_A, "upper")):
+        QTest.keyClick(graph, key)
+        assert panel.selection.currentData() == mode
+    QTest.keyClick(panel.notes, Qt.Key.Key_B)
+    assert panel.selection.currentData() == "upper" and panel.notes.text().endswith("b")
+    panel.notes.backspace()
+    assert not panel.undo_button.isEnabled()
+    panel.select_window(-1100, -700)
+    QgsApplication.processEvents()
+    assert panel.windows["upper"] == (-1100, -700) and panel.undo_button.isEnabled()
+    changed = panel.metrics.vertical_separation
+    assert not np.isclose(changed, value)
+    QTest.keyClick(graph, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    assert panel.windows == original[0] and panel.center == original[1]
+    assert np.isclose(panel.metrics.vertical_separation, value) and panel.redo_button.isEnabled()
+    panel.redo()
+    assert panel.windows["upper"] == (-1100, -700)
+    assert np.isclose(panel.metrics.vertical_separation, changed)
+    panel.undo()
+    assert np.isclose(panel.metrics.vertical_separation, value)
+    plugin.set_language("es", persist=False)
+    assert "Vs = 149,80 ± " in panel.results.text() and "Revisar" in panel.steps.text()
+    assert panel.ax.get_xlabel() == "Distancia desde el centro del transecto (m)"
+    plugin.set_language("en", persist=False)
+    print("Interface verified: mode keys, undo/redo, result box, steps and Spanish numbers.")
 
 
 def verify_sessions(plugin, panel, iface, work):

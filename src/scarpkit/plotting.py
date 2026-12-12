@@ -232,8 +232,13 @@ def plot_scarp(
     show_windows: bool = False,
     *,
     text=_format_text,
+    stats_box: bool = True,
 ) -> tuple[Figure, Axes]:
-    """Genera una figura científica del swath profile y el ajuste morfométrico del escarpe."""
+    """Genera una figura científica del swath profile y el ajuste morfométrico del escarpe.
+
+    ``stats_box=False`` omite el recuadro de resultados, para interfaces que
+    muestran el resumen fuera de la gráfica.
+    """
     x = swath.distance
     z = swath.mean
     unit = unit or swath.unit or "m"
@@ -297,14 +302,15 @@ def plot_scarp(
         label=text("Fitted surfaces"),
     )
 
-    stats_text = _stats_text(
-        metrics,
-        unit,
-        swath=swath,
-        coverage=swath.coverage_summary(upper_range, lower_range),
-        text=text,
-    )
-    _add_stats_box(fig, ax, stats_text)
+    if stats_box:
+        stats_text = _stats_text(
+            metrics,
+            unit,
+            swath=swath,
+            coverage=swath.coverage_summary(upper_range, lower_range),
+            text=text,
+        )
+        _add_stats_box(fig, ax, stats_text)
 
     ax.set_xlabel(text("Cross-profile distance ({unit})", unit=unit), fontsize=10.5)
     ax.set_ylabel(text("Elevation ({unit})", unit=unit), fontsize=10.5)

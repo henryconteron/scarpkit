@@ -12,7 +12,7 @@ from qgis.core import (
     QgsVectorFileWriter,
 )
 from qgis.PyQt.QtCore import QSignalBlocker, Qt, QUrl
-from qgis.PyQt.QtGui import QDesktopServices
+from qgis.PyQt.QtGui import QDesktopServices, QPixmap
 from qgis.PyQt.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -94,6 +94,20 @@ class OutputPanel(QWidget):
         grid.addWidget(self.common, 1, 4, 1, 2)
         self.features = QListWidget()
         self.features.setMaximumHeight(115)
+        pick_row = QHBoxLayout()
+        self.check_all = self.labels.button("Todos")
+        self.labels.bind(self.check_all.setToolTip, "Marca todos los transectos de la lista.")
+        self.check_all.clicked.connect(lambda: self.check_every(True))
+        self.check_none = self.labels.button("Ninguno")
+        self.labels.bind(self.check_none.setToolTip, "Desmarca todos los transectos de la lista.")
+        self.check_none.clicked.connect(lambda: self.check_every(False))
+        pick_row.addWidget(self.check_all)
+        pick_row.addWidget(self.check_none)
+        pick_row.addStretch()
+        self.list_buttons = QWidget()
+        self.list_buttons.setLayout(pick_row)
+        pick_row.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.list_buttons)
         layout.addWidget(self.features)
         self.marker = QCheckBox()
         self.labels.bind(self.marker.setText, "Incluir posición del cursor")
@@ -144,6 +158,11 @@ class OutputPanel(QWidget):
         self.status = QLabel()
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
+        self.thumbnail = QLabel()
+        self.thumbnail.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self.labels.bind(self.thumbnail.setToolTip, "Vista previa de la salida actual")
+        self.thumbnail.hide()
+        layout.addWidget(self.thumbnail)
         layout.addStretch()
         self.save.clicked.connect(self.save_dialog)
         for box in (self.origin, self.output):
@@ -228,6 +247,8 @@ class OutputPanel(QWidget):
             )
         self.status.clear()
         self.refresh()
+        if key == "measure" and e.plugin.panel.metrics is not None:
+            self.show_thumbnail(self.preview_path(".png"))
 
     def populate(self, *_):
         with QSignalBlocker(self.features):
@@ -282,6 +303,13 @@ class OutputPanel(QWidget):
         self.scope.setCurrentIndex(self.scope.findData("selected"))
         self.layer.selectByIds(ids)
 
+    def check_every(self, checked):
+        state = Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
+        with QSignalBlocker(self.features):
+            for i in range(self.features.count()):
+                self.features.item(i).setCheckState(state)
+        self.check_features()
+
     def selected_ids(self):
         if self.layer is None:
             return []
@@ -311,6 +339,8 @@ class OutputPanel(QWidget):
             return
         self.layout_mode.model().item(0).setEnabled(fmt == "PDF")
         self.features.setVisible(series)
+        self.list_buttons.setVisible(series)
+        self.thumbnail.hide()
         self.scope.setEnabled(series)
         self.layout_mode.setEnabled(chart and series)
         self.common.setEnabled(
@@ -411,14 +441,41 @@ class OutputPanel(QWidget):
                 else Path(filename + "." + ext)
             )
 
-    def show_preview(self):
+    def preview_path(self, suffix):
         if self.preview_dir is None:
             self.preview_dir = TemporaryDirectory(prefix="scarpkit-preview-")
         from uuid import uuid4
 
-        path = Path(self.preview_dir.name) / (uuid4().hex + ".pdf")
+        return Path(self.preview_dir.name) / (uuid4().hex + suffix)
+
+    def show_preview(self):
+        path = self.preview_path(".pdf")
         if self.run(path, preview=True):
+            self.show_thumbnail(self.preview_path(".png"))
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def show_thumbnail(self, path):
+        """Draw a small PNG of the same output inside the panel."""
+        self.thumbnail.hide()
+        if self.output.currentData() != "chart":
+            return
+        dpi = self.dpi.value()
+        try:
+            with QSignalBlocker(self.dpi):
+                self.dpi.setValue(72)
+            self.write(path, "PNG")
+        except (OSError, ValueError, RuntimeError, ImportError):
+            return
+        finally:
+            with QSignalBlocker(self.dpi):
+                self.dpi.setValue(dpi)
+        image = QPixmap(str(path))
+        if image.isNull():
+            return
+        self.thumbnail.setPixmap(image.scaledToHeight(
+            min(image.height(), 220), Qt.TransformationMode.SmoothTransformation
+        ))
+        self.thumbnail.show()
 
     def run(self, path, preview=False):
         try:

@@ -10,7 +10,7 @@ Explore topographic profiles, measure vertical separation between fitted surface
 
 **[Download the QGIS plugin](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0/scarpkit-qgis-0.2.0.zip)** · [Installation](#install-in-qgis) · [QGIS screenshots and PDFs](#porotoyacu-qgis-workflow) · [Python example](#run-the-included-teton-example) · [Citation](#citation)
 
-Current QGIS release `0.2.0`. Its code matches pre-release `0.2.0rc3.dev15`, tested with the Porotoyacu Fault on QGIS 3.34.15 and 4.4.0 for Windows. The plugin manager and exported measurement JSON report the same Scarpkit version.
+Current QGIS release `0.2.0`. Its measurement engine matches pre-release `0.2.0rc3.dev15`, tested with the Porotoyacu Fault on QGIS 3.34.15 and 4.4.0 for Windows. Version 0.2.0 also reworks the measurement panel: mode buttons with A/B/C shortcuts, undo and redo, a result box beside the graph and a step line. The Porotoyacu screenshots below show the earlier layout. The plugin manager and exported measurement JSON report the same Scarpkit version.
 
 ![Teton Range front swath profile. The arrow shows 149.80 m of vertical separation between the fitted surfaces at the projection center.](docs/readme-teton-profile.png)
 
