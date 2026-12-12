@@ -1,9 +1,26 @@
 cff-version: 1.2.0
 message: "Cite the archived version of Scarpkit used in your study."
 title: Scarpkit
+version: 0.2.0
 type: software
+abstract: >-
+  Scarpkit measures fault scarps from digital elevation models in QGIS and
+  Python. It samples swath profiles across a fault, fits the upper and lower
+  surfaces, and reports vertical separation, scarp height and maximum slope
+  with uncertainty and sensitivity checks. Each measurement is exported with
+  its transect geometry, elevation samples, fitting choices and a
+  reproducible JSON record.
 authors:
   - family-names: Conteron Moreta
     given-names: Henry Patricio
 repository-code: "https://github.com/henryconteron/scarpkit"
 license: MIT
+keywords:
+  - fault scarp
+  - morphometry
+  - vertical separation
+  - swath profile
+  - DEM
+  - QGIS
+  - tectonic geomorphology
+  - paleoseismology
