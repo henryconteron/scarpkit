@@ -19,6 +19,7 @@ abstract: >-
 authors:
   - family-names: Conteron Moreta
     given-names: Henry Patricio
+    orcid: "https://orcid.org/0009-0004-8681-3594"
 repository-code: "https://github.com/henryconteron/scarpkit"
 license: MIT
 keywords:

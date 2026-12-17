@@ -13,11 +13,11 @@ Explore topographic profiles, measure vertical separation between fitted surface
 
 **Research preview · 0.2.1rc17**
 
-Automated installation and export checks passed with QGIS 3.34.15 and 4.4.0 on Windows. The plugin and its measurement JSON both report `0.2.1rc17`. Independent operator testing and field validation of the experimental metrics remain open. [Release notes and limitations](docs/rc17.md)
+Automated installation, measurement and export checks passed in clean profiles on QGIS 3.34.15 and 4.4.0 for Windows. The plugin and its measurement JSON both report `0.2.1rc17`. Independent operator testing and field validation of the experimental metrics remain open. [Release notes and limitations](docs/rc17.md)
 
 ![Teton Range front swath profile. The arrow shows 149.80 m of vertical separation between the fitted surfaces at the projection center.](docs/readme-teton-profile.png)
 
-*Teton Range front, sampled from the PyOSP DEM. The solid fit segments span retained samples and the dashed lines project the fits to a common position. The arrow measures their elevation difference at that position.* [Reproduce the measurement](#run-the-included-teton-example) · [DEM and sampling methods](examples/data/README.md#licking-river-y-teton)
+*Teton Range front, sampled from the PyOSP DEM. The solid fit segments span retained samples and the dashed lines project the fits to a common position. The arrow shows the vertical separation for the retained samples. The result is sensitive to which samples enter the fits.* [Reproduce the measurement](#run-the-included-teton-example) · [DEM and sampling methods](examples/data/README.md#licking-river-y-teton)
 
 ## How it works in QGIS
 
@@ -56,7 +56,7 @@ Change the interface under **Plugins → scarpkit → Language… / Idioma…**.
 
 ## Porotoyacu QGIS workflow
 
-These screenshots and PDFs illustrate an earlier interface. Panel layout and controls have changed in rc17.
+The four screenshots and four PDFs in this section are the examples archived with [Scarpkit 0.2.0rc3.dev14](https://doi.org/10.5281/zenodo.25020474). They illustrate the workflow. The panel layout and controls have since changed.
 
 ![Scarpkit's Profile tab in QGIS, with a transect crossing the Porotoyacu Fault and an orange marker at the corresponding position on the map and elevation graph.](docs/qgis-profile-explorer.png)
 
@@ -78,7 +78,7 @@ These screenshots and PDFs illustrate an earlier interface. Panel layout and con
 
 ### Exported PDFs
 
-The figures below were exported from the installed plugin using the Porotoyacu DEMs. The 300 m swath in the PDF follows a separate line. The clean-profile test on Windows also verified that the scarp fitting windows and center are restored when returning to the measurement and that its JSON exports successfully.
+The PDFs show the original Porotoyacu exports. The 300 m swath follows a different transect from the 700 m swath in the screenshot. The scarp measurement below comes from the archived example.
 
 | PDF | Contents |
 | --- | --- |
@@ -98,7 +98,11 @@ python -m pip install .
 python -m scarpkit docs/benchmark_teton.csv --distance-column distance_m --elevation-column scarpkit_mean_m --upper -1050 -700 --lower 500 1800 --unit m --source "PyOSP Teton DEM clip, station 0.5" --output measurement_teton.json
 ```
 
-The example writes `measurement_teton.json` with a vertical separation of about **149.80 m** under the default robust fit. Python can replay the report from the saved profile and fit parameters.
+The default robust fit gives **149.80 m** of vertical separation at a projection center of −620 m. The conditional standard error is **1.20 m** for the retained samples, windows and center.
+
+**Sensitivity to sample selection.** The fit retains 33 of 36 upper points and 123 of 131 lower points. Including all samples at the same center gives **139.16 m**. The nearest retained lower point lies 1,200 m from the center, so a small change in slope can shift the projected elevation appreciably. The JSON flags this sensitivity. Use this example to reproduce a calculation. Its geological interpretation requires independent evidence that the two flanks preserve the same original surface.
+
+Python can replay the report from the saved profile and fit parameters.
 
 ```python
 import json
