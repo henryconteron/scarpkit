@@ -4,6 +4,7 @@
 
 [![CI](https://github.com/henryconteron/scarpkit/actions/workflows/ci.yml/badge.svg)](https://github.com/henryconteron/scarpkit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![DOI for Scarpkit 0.2.1rc17](https://zenodo.org/badge/DOI/10.5281/zenodo.25335249.svg)](https://doi.org/10.5281/zenodo.25335249)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/)
 
 Explore topographic profiles, measure vertical separation between fitted surfaces, and export the geometry, elevation samples and fitting choices needed to reproduce each result.
@@ -209,6 +210,8 @@ Python DEM extraction uses horizontal CRS units for distance, width and output e
 
 ## Citation
 
-Conteron Moreta, H. P. *Scarpkit* (0.2.1rc17) [Software]. [GitHub release](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.1rc17) · [Project DOI, all versions](https://doi.org/10.5281/zenodo.24762172)
+Conteron Moreta, H. P. (2026). *Scarpkit* (0.2.1rc17) [Software]. Zenodo. [10.5281/zenodo.25335249](https://doi.org/10.5281/zenodo.25335249)
+
+[GitHub release](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.1rc17) · [Project DOI, all versions](https://doi.org/10.5281/zenodo.24762172)
 
 Cite the specific version used in your analysis and cite each input dataset separately. The project DOI resolves to the latest deposit. [Archived dev15](https://doi.org/10.5281/zenodo.25032509) · [Archived dev14](https://doi.org/10.5281/zenodo.25020474)
