@@ -1,17 +1,23 @@
 """Choose profiles, series and publication outputs in the QGIS workspace."""
 
 import csv
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
+from osgeo import osr
 from qgis.core import (
+    QgsFeature,
+    QgsField,
+    QgsFields,
+    QgsMemoryProviderUtils,
     QgsCoordinateReferenceSystem,
     QgsGeometry,
     QgsProject,
     QgsVectorFileWriter,
 )
-from qgis.PyQt.QtCore import QSignalBlocker, Qt, QUrl
+from qgis.PyQt.QtCore import QSignalBlocker, Qt, QUrl, QVariant
 from qgis.PyQt.QtGui import QDesktopServices, QPixmap
 from qgis.PyQt.QtWidgets import (
     QCheckBox,
@@ -31,6 +37,7 @@ from .language import Labels
 from .panel import number
 from .profile_path import ProfilePath
 from .raster import raster_info
+from .session import encode_arrays, SWATH_STATISTICS
 
 
 class OutputPanel(QWidget):
@@ -170,6 +177,11 @@ class OutputPanel(QWidget):
         for box in (self.format, self.scope, self.layout_mode, self.scale):
             box.currentIndexChanged.connect(self.refresh)
         self.marker.toggled.connect(self.refresh)
+        # Never advertise a previous figure after changing its layout or scale.
+        for field in (self.position, self.ratio, self.ev, self.width, self.height, self.dpi):
+            field.valueChanged.connect(self.thumbnail.hide)
+        self.common.toggled.connect(self.thumbnail.hide)
+        self.swath_source.currentIndexChanged.connect(self.thumbnail.hide)
         self.features.itemChanged.connect(self.check_features)
         self.formats()
 
@@ -405,7 +417,10 @@ class OutputPanel(QWidget):
         self.save.setEnabled(ready)
         self.preview.setEnabled(chart and ready)
         hint = self.text("Selecciona los datos en la pestaña de origen.")
-        self.save.setToolTip("" if ready else hint)
+        tip = ""
+        if source == "measure" and not chart and fmt != "JSON":
+            tip = self.text("Summary table. Choose JSON for a complete, editable measurement.")
+        self.save.setToolTip(tip if ready else hint)
         if not ready:
             self.status.setText(hint)
         elif self.status.text() == hint:
@@ -483,7 +498,14 @@ class OutputPanel(QWidget):
         except (OSError, ValueError, RuntimeError, ImportError) as exc:
             self.status.setText(self.text("Could not export. {detail}", detail=exc))
             return False
-        self.status.setText(self.text("Saved to {path}", path=path))
+        if preview:
+            self.status.setText(self.text("Preview ready"))
+        else:
+            self.status.setText(self.text("Saved to {path}", path=path))
+            if self.origin.currentData() == "measure":
+                panel = self.e.plugin.panel
+                panel.exported = True
+                panel.update_steps()
         return True
 
     def export_to(self, destination, *, preview=False):
@@ -517,14 +539,8 @@ class OutputPanel(QWidget):
                 scarp_figure(path, panel, title, int(self.dpi.value()), fixed)
             else:
                 if fmt == "JSON":
-                    import json
-
-                    bundle = panel.export_to(path.parent)
-                    record = json.loads(
-                        (bundle / "measurement.json").read_text(encoding="utf-8")
-                    )
-                    # The standalone measurement embeds the distance and elevation arrays.
-                    record.pop("input_csv", None)
+                    record = panel.measurement_record()
+                    record["swath_statistics"] = encode_arrays(panel.swath, SWATH_STATISTICS)
                     path.write_text(
                         json.dumps(
                             record, ensure_ascii=False, allow_nan=False, indent=2
@@ -544,6 +560,10 @@ class OutputPanel(QWidget):
                             "center_m",
                             "azimuth_deg",
                             "width_m",
+                            "window_vs_min_m", "window_vs_max_m", "window_valid_of_9", "window_shift_m",
+                            "window_signed_min_m", "window_signed_max_m", "window_flags",
+                            *(("slope_scale_requested_m", "slope_scale_actual_m", "scaled_slope_deg", "slope_scale_status") if m.scaled_slope else ()),
+                            *(("face_slope_deg", "face_height_m", "face_fit_status") if m.face_fit else ()),
                         ),
                         [
                             (
@@ -554,6 +574,14 @@ class OutputPanel(QWidget):
                                 m.scarp_center,
                                 panel.swath.azimuth_deg,
                                 panel.swath.width,
+                                m.stability.minimum, m.stability.maximum,
+                                m.stability.valid_combinations, m.stability.step,
+                                m.stability.signed_minimum, m.stability.signed_maximum,
+                                ", ".join(m.stability.reasons),
+                                *((m.scaled_slope.requested_span,
+                                   m.scaled_slope.segment[1][0] - m.scaled_slope.segment[0][0] if m.scaled_slope.segment else None,
+                                   m.scaled_slope.angle_deg, m.scaled_slope.status) if m.scaled_slope else ()),
+                                *((m.face_fit.angle_deg, m.face_fit.height, m.face_fit.status) if m.face_fit else ()),
                             )
                         ],
                     )
@@ -568,7 +596,7 @@ class OutputPanel(QWidget):
             if fmt == "GPKG":
                 self.write_geometry(path, ids)
                 return
-            dataset, scale, crs = raster_info(e.dem.currentLayer())
+            dataset, scale, crs = raster_info(e.dem.currentLayer(), e.band.value())
             if not e.unit.currentData():
                 raise ValueError(self.text("Confirma la unidad de elevación del DEM."))
             for fid in ids:
@@ -584,14 +612,14 @@ class OutputPanel(QWidget):
                     e.step.value(),
                 )
                 sections.append(Section(f"T{fid:02d}", line, s, float(f["estacion_m"])))
-            if self.layout_mode.currentData() == "plate" and fmt == "PDF":
+            if self.layout_mode.currentData() == "plate" and fmt in ("PDF", "PNG"):
                 guide = self.guide_path(self.layer, crs, scale)
         else:
             if e.swath is None or (src == "swath" and not e.swath.width):
                 raise ValueError(
                     self.text("Selecciona los datos en la pestaña de origen.")
                 )
-            dataset, scale, crs = raster_info(e.dem.currentLayer())
+            dataset, scale, crs = raster_info(e.dem.currentLayer(), e.band.value())
             line, swath, title = e.path, e.swath, e.source.title
             layer = e.active_transect_layer()
             if (
@@ -626,6 +654,7 @@ class OutputPanel(QWidget):
                             item.station,
                             *row,
                             s.requested_samples_per_position,
+                            s.width,
                         )
 
             write_table(
@@ -641,6 +670,7 @@ class OutputPanel(QWidget):
                     "sd_m",
                     "valid",
                     "requested",
+                    "width_m",
                 ),
                 samples(),
             )
@@ -698,9 +728,52 @@ class OutputPanel(QWidget):
         return ProfilePath(QgsGeometry.fromWkt(wkt), guide_crs, crs, scale)
 
     def write_geometry(self, path, ids):
-        from qgis.core import QgsFeatureRequest
-
-        layer = self.layer.materialize(QgsFeatureRequest().setFilterFids(ids))
+        # QGIS can renumber or reorder records on materialization. Use the same
+        # source identifier as the table and figure, never a destination FID.
+        source = self.layer
+        crs = source.crs()
+        ref = osr.SpatialReference()
+        if ref.ImportFromWkt(crs.toWkt()) != 0 or not ref.IsProjected():
+            raise ValueError(self.text("Transect export requires a projected CRS."))
+        scale = ref.GetLinearUnits()
+        if not np.isfinite(scale) or scale <= 0:
+            raise ValueError(self.text("The DEM has no usable horizontal unit."))
+        fields = QgsFields()
+        computed = ("azimut_deg", "longitud_m", "ancho_m")
+        if source.fields().lookupField("transect_id") != -1:
+            raise ValueError(self.text("Rename the existing transect_id field before exporting."))
+        # Source display precision (often 5 decimals) must not round recomputed
+        # metric lengths on a feet-based grid. Use unrestricted real fields.
+        for field in source.fields():
+            fields.append(QgsField(field.name(), QVariant.Double) if field.name() in computed else field)
+        for name in computed:
+            if fields.indexFromName(name) == -1:
+                fields.append(QgsField(name, QVariant.Double))
+        fields.append(QgsField("transect_id", QVariant.String))
+        layer = QgsMemoryProviderUtils.createMemoryLayer("transects", fields, source.wkbType(), crs)
+        features = []
+        for fid in ids:
+            original = source.getFeature(fid)
+            if not original.isValid():
+                raise ValueError(self.text("The transect selection has changed. Select the lines again."))
+            path_line = ProfilePath(original.geometry(), crs, crs, scale)
+            record = QgsFeature(fields)
+            record.setGeometry(original.geometry())
+            for i, value in enumerate(original.attributes()):
+                record.setAttribute(i, value)
+            record["transect_id"] = f"T{fid:02d}"
+            record["ancho_m"] = self.e.width.value()
+            record["longitud_m"] = float(path_line.length)
+            # Station and spacing belong to the original sampling design.
+            # A bent line has no single grid bearing.
+            delta = path_line.points[-1] - path_line.points[0]
+            record["azimut_deg"] = (
+                float(np.degrees(np.arctan2(*delta)) % 360) if path_line.is_straight else None
+            )
+            features.append(record)
+        ok, written = layer.dataProvider().addFeatures(features)
+        if not ok or len(written) != len(ids):
+            raise ValueError(self.text("Could not copy all selected transects."))
         options = QgsVectorFileWriter.SaveVectorOptions()
         options.driverName = "GPKG"
         options.layerName = "transects"

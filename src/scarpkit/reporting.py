@@ -11,7 +11,29 @@ import numpy as np
 import scipy
 
 from . import __version__
-from .morphometry import ScarpMetrics, measure_scarp
+from .morphometry import ScarpMetrics, _profile_array, _retained_mask, measure_scarp
+
+
+def _fit_diagnostics(x, z, interval, fit):
+    """Distinguish gaps, screening and near-exact residuals after screening."""
+    requested = int(np.count_nonzero((x >= interval[0]) & (x <= interval[1])))
+    missing = requested - fit.available
+    reasons = []
+    if missing:
+        reasons.append("missing elevations in window")
+    if fit.excluded_distances:
+        retained = _retained_mask(x, z, interval, fit)
+        scale = max(1.0, np.max(np.abs(z[retained])))
+        residuals = z[retained] - fit.elevation_at(x[retained])
+        if np.max(np.abs(residuals)) <= 64 * np.finfo(float).eps * scale:
+            reasons.append("near-zero residuals after exclusions")
+    return {
+        "requested": requested,
+        "missing_elevations": int(missing),
+        "excluded": len(fit.excluded_distances),
+        "retained": int(fit.retained),
+        "reasons": reasons,
+    }
 
 
 def measurement_record_and_metrics(
@@ -30,6 +52,8 @@ def measurement_record_and_metrics(
     correlation_length=None,
     center_sigma=None,
     surface_tolerance=None,
+    slope_scale=None,
+    fit_scarp_face=False,
     notes="",
     reference_vs=None,
     reference_source=None,
@@ -60,7 +84,7 @@ def measurement_record_and_metrics(
             raise ValueError(
                 "La referencia y la tolerancia deben ser magnitudes finitas no negativas."
             )
-    x, z = np.asarray(distance, dtype=float), np.asarray(elevation, dtype=float)
+    x, z = _profile_array(distance), _profile_array(elevation)
     metrics = measure_scarp(
         x,
         z,
@@ -74,6 +98,8 @@ def measurement_record_and_metrics(
         correlation_length=correlation_length,
         center_sigma=center_sigma,
         surface_tolerance=surface_tolerance,
+        slope_scale=slope_scale,
+        fit_scarp_face=fit_scarp_face,
     )
     result = asdict(metrics)
     if not np.isfinite(metrics.scarp_height):
@@ -104,9 +130,50 @@ def measurement_record_and_metrics(
             "stability_tolerance": float(stability_tolerance),
         },
         "metrics": result,
+        "signed_separation": float(
+            metrics.upper_fit.elevation_at(metrics.scarp_center)
+            - metrics.lower_fit.elevation_at(metrics.scarp_center)
+        ),
+        "fit_diagnostics": {
+            "upper": _fit_diagnostics(x, z, upper_range, metrics.upper_fit),
+            "lower": _fit_diagnostics(x, z, lower_range, metrics.lower_fit),
+        },
         "uncertainty_definition": "One conditional standard error for the two fitted surfaces at the selected center.",
+        "window_sign_definition": (
+            "signed_minimum and signed_maximum use upper minus lower at the center "
+            "of each valid window combination. minimum and maximum use absolute values."
+        ),
         "center_range_definition": "Range of separation magnitudes over all centers between the inner window bounds, holding both fitted lines fixed. This is a geometric sensitivity range.",
     }
+    if slope_scale is not None:
+        segment = metrics.scaled_slope.segment
+        result["scaled_slope"]["actual_span"] = (
+            None if segment is None else float(segment[1][0] - segment[0][0])
+        )
+        record["scaled_slope_definition"] = (
+            "Largest absolute regression angle after a five-sample median filter. "
+            "From each endpoint in both directions, use the shortest window covering "
+            "at least five samples and the requested horizontal span. "
+            "actual_span is the horizontal length of the selected window."
+        )
+        record["parameters"]["slope_scale"] = float(slope_scale)
+    if fit_scarp_face:
+        record["parameters"]["fit_scarp_face"] = True
+        record["face_fit_definition"] = (
+            "Height between the two supported intersections of the fitted face "
+            "with the surface fits. Separate from tangent height and vertical separation. "
+            "Experimental screens use a scale equal to the larger of the local noise "
+            "estimate and 0.001 times sampled relief. Single-line RMSE must exceed "
+            "1.5 scales and hinge mismatch must not exceed 3 scales. Both height "
+            "and the difference in elevation change from each flank over the fitted "
+            "face span must exceed 3 scales. These are heuristics, not confidence limits. "
+            "sample_count counts fitted face samples and available_count includes "
+            "all positions between fitted hinges."
+        )
+    if slope_scale is not None or fit_scarp_face:
+        record["software"]["face_sha256"] = hashlib.sha256(
+            files(__package__).joinpath("face.py").read_bytes()
+        ).hexdigest()
     if window_shift is not None:
         record["parameters"]["window_shift"] = float(window_shift)
     if surface_tolerance is not None:
@@ -168,6 +235,8 @@ def measurement_record(
     correlation_length=None,
     center_sigma=None,
     surface_tolerance=None,
+    slope_scale=None,
+    fit_scarp_face=False,
     notes="",
     reference_vs=None,
     reference_source=None,
@@ -195,6 +264,8 @@ def measurement_record(
         correlation_length=correlation_length,
         center_sigma=center_sigma,
         surface_tolerance=surface_tolerance,
+        slope_scale=slope_scale,
+        fit_scarp_face=fit_scarp_face,
         notes=notes,
         reference_vs=reference_vs,
         reference_source=reference_source,

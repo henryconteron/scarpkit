@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy.special import ndtr
 from scipy.stats import siegelslopes
+
+from .face import FaceFit, ScaledSlope, fit_face, scaled_slope
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,8 @@ class WindowStability:
     all_sample_separation: float
     center_range_minimum: float | None = None
     center_range_maximum: float | None = None
+    signed_minimum: float | None = None
+    signed_maximum: float | None = None
 
 
 @dataclass
@@ -97,6 +101,74 @@ class ScarpMetrics:
     spatial_uncertainty: SpatialUncertainty | None = None
     center_uncertainty: CenterUncertainty | None = None
     surface_review: SurfaceReview | None = None
+    scaled_slope: ScaledSlope | None = None
+    face_fit: FaceFit | None = None
+    multiple_peaks: bool = False
+
+
+def _profile_array(values):
+    """Keep masked DEM samples missing, including integer rasters with sentinels."""
+    if np.ma.isMaskedArray(values):
+        return np.ma.asarray(values, dtype=float).filled(np.nan)
+    return np.asarray(values, dtype=float)
+
+
+def _coverage_array(values):
+    """A masked coverage flag cannot establish that a sample is complete."""
+    if np.ma.isMaskedArray(values):
+        return np.ma.asarray(values, dtype=bool).filled(False)
+    return np.asarray(values, dtype=bool)
+
+
+def _shift_window(x, interval, shift, nominal):
+    """Move a test window, allowing for roundoff at exact sample boundaries."""
+    if not shift:
+        return interval
+
+    # The median step can inherit roundoff from either end of the profile.
+    # Limit the tolerance on irregular grids and for deliberate tiny shifts.
+    rounding = 16 * np.spacing(max(1.0, abs(x[0]), abs(x[-1])))
+
+    def move(bound):
+        target = float(bound) + shift
+        i = min(int(x.searchsorted(target)), len(x) - 1)
+        if i and abs(x[i - 1] - target) < abs(x[i] - target):
+            i -= 1
+        local = min(nominal, abs(shift))
+        if i:
+            local = min(local, x[i] - x[i - 1])
+        if i + 1 < x.size:
+            local = min(local, x[i + 1] - x[i])
+        if abs(target - x[i]) <= min(rounding, local * 1e-7):
+            return float(x[i])
+        return target
+
+    return move(interval[0]), move(interval[1])
+
+
+def _reverse_metrics(metrics):
+    """Map an upper-to-lower fit back to the original increasing distance axis."""
+    def line(fit):
+        return replace(
+            fit, slope=-fit.slope, x_mean=-fit.x_mean,
+            x_min=-fit.x_max, x_max=-fit.x_min,
+            excluded_distances=tuple(-d for d in reversed(fit.excluded_distances)),
+        )
+
+    def endpoints(pair):
+        return None if pair is None else tuple((-d, h) for d, h in reversed(pair))
+
+    slope, face = metrics.scaled_slope, metrics.face_fit
+    return replace(
+        metrics,
+        scarp_center=-metrics.scarp_center,
+        upper_fit=line(metrics.upper_fit),
+        lower_fit=line(metrics.lower_fit),
+        scaled_slope=replace(slope, segment=endpoints(slope.segment)) if slope else None,
+        face_fit=replace(
+            face, segment=endpoints(face.segment), intersections=endpoints(face.intersections)
+        ) if face else None,
+    )
 
 
 def _retained_mask(x, z, interval, fit):
@@ -265,8 +337,8 @@ def _measure_once(
         residuos independientes, rangos fijos y centro fijo. H usa la tangente
         de máxima pendiente y es NaN si no tiene dos intersecciones definidas.
     """
-    x = np.asarray(distance, dtype=float)
-    z = np.asarray(elevation, dtype=float)
+    x = _profile_array(distance)
+    z = _profile_array(elevation)
 
     if x.shape != z.shape or x.ndim != 1:
         raise ValueError(
@@ -311,6 +383,11 @@ def _measure_once(
     max_gradient = float(dz_dx[max_idx])
     max_slope_deg = float(np.degrees(np.arctan(np.abs(max_gradient))))
 
+    peaks = np.flatnonzero(np.isclose(abs(dz_dx), abs(max_gradient), rtol=1e-10, atol=1e-12))
+    multiple = bool(
+        abs(max_gradient) > 1e-12
+        and (np.any(np.diff(peaks) > 1) or np.any(np.signbit(dz_dx[peaks]) != np.signbit(max_gradient)))
+    )
     if scarp_center is None:
         # A planar face has many equally steep samples. Its midpoint is invariant
         # to scan direction and roundoff within that contiguous face.
@@ -356,6 +433,7 @@ def _measure_once(
         upper_fit=upper,
         lower_fit=lower,
         method=method,
+        multiple_peaks=multiple,
     )
 
 
@@ -374,8 +452,14 @@ def measure_scarp(
     correlation_length: float | None = None,
     center_sigma: float | None = None,
     surface_tolerance: float | None = None,
+    slope_scale: float | None = None,
+    fit_scarp_face: bool = False,
 ) -> ScarpMetrics:
     """Mide Vs y H en unidades lineales comunes de distancia y elevación.
+
+    Las elevaciones enmascaradas por NumPy se tratan como NaN. Una distancia
+    enmascarada invalida el eje. Los límites de los desplazamientos de prueba
+    admiten redondeo numérico en las muestras sin mover la selección original.
 
     Por defecto se filtran valores atípicos en cada superficie antes del ajuste
     lineal. method='ols' reproduce el ajuste con todos los puntos finitos.
@@ -428,7 +512,20 @@ def measure_scarp(
                 "center_sigma requiere scarp_center explícito, elevation_sigma "
                 "y correlation_length. Usa un centro independiente del ruido del perfil."
             )
-    x, z = np.asarray(distance, dtype=float), np.asarray(elevation, dtype=float)
+    x, z = _profile_array(distance), _profile_array(elevation)
+    # Use the same physical order for the robust pilot, tied gradients and
+    # the nonlinear face solver, regardless of the digitising direction.
+    reverse = (
+        x.ndim == z.ndim == 1
+        and np.shape(upper_range) == np.shape(lower_range) == (2,)
+        and upper_range[0] > lower_range[0]
+    )
+    if reverse:
+        x, z = -x[::-1], z[::-1]
+        upper_range = (-float(upper_range[1]), -float(upper_range[0]))
+        lower_range = (-float(lower_range[1]), -float(lower_range[0]))
+        if scarp_center is not None:
+            scarp_center = -float(scarp_center)
     base = _measure_once(x, z, upper_range, lower_range, scarp_center, method)
     if surface_tolerance is not None:
         tolerance = float(surface_tolerance)
@@ -442,16 +539,34 @@ def measure_scarp(
             x, z, (upper_range, lower_range), base,
             float(elevation_sigma), float(correlation_length), center_sigma,
         )
+    if slope_scale is not None or fit_scarp_face:
+        left, right = sorted((upper_range, lower_range), key=lambda interval: interval[0])
+        if slope_scale is not None:
+            if not np.isfinite(slope_scale) or slope_scale <= 0:
+                raise ValueError("Slope scale must be positive and finite.")
+            face = (x >= left[1]) & (x <= right[0])
+            base.scaled_slope = scaled_slope(x[face], z[face], slope_scale)
+        if fit_scarp_face:
+            fits = sorted((base.upper_fit, base.lower_fit), key=lambda fit: fit.x_mean)
+            base.face_fit = fit_face(x, z, left, right, *fits)
     if not assess_stability:
-        return base
-    step = float(np.median(np.diff(x)) if window_shift is None else window_shift)
+        return _reverse_metrics(base) if reverse else base
+    nominal = float(np.median(np.diff(x)))
+    step = nominal if window_shift is None else float(window_shift)
+
+    def signed_gap(m):
+        return float(m.upper_fit.elevation_at(m.scarp_center)
+                     - m.lower_fit.elevation_at(m.scarp_center))
+
     values = [base.vertical_separation]
-    for du in (-step, 0.0, step):
-        for dl in (-step, 0.0, step):
+    signed = [signed_gap(base)]
+    shifts = (-step, 0.0, step)
+    uppers = [_shift_window(x, upper_range, du, nominal) for du in shifts]
+    lowers = [_shift_window(x, lower_range, dl, nominal) for dl in shifts]
+    for du, upper in zip(shifts, uppers):
+        for dl, lower in zip(shifts, lowers):
             if du == dl == 0:
                 continue
-            upper = np.asarray(upper_range) + du
-            lower = np.asarray(lower_range) + dl
             if any(
                 shift and (interval[0] < x[0] or interval[1] > x[-1])
                 for shift, interval in ((du, upper), (dl, lower))
@@ -462,9 +577,12 @@ def measure_scarp(
             except ValueError:
                 continue  # Invalid perturbed geometry or insufficient finite samples.
             values.append(variant.vertical_separation)
+            signed.append(signed_gap(variant))
     low, high = min(values), max(values)
     reasons = []
     rounding = 64 * np.finfo(float).eps * max(1.0, np.max(np.abs(z[np.isfinite(z)])))
+    if min(signed) < -rounding and max(signed) > rounding:
+        reasons.append("surface order changes with window shifts")
     if high - low > max(base.vertical_separation * stability_tolerance, rounding):
         reasons.append("window sensitivity")
     if len(values) < 9:
@@ -497,6 +615,8 @@ def measure_scarp(
         reasons.append("surface order reversed")
     left, right = sorted((upper_range, lower_range), key=lambda interval: interval[0])
     face = x[(x >= left[1]) & (x <= right[0])]
+    if base.multiple_peaks:
+        reasons.append("multiple steepest zones")
     if scarp_center is None and base.scarp_center in (face[0], face[-1]):
         reasons.append("center at face boundary")
     # With both fitted lines fixed, signed separation is affine in the center.
@@ -513,5 +633,7 @@ def measure_scarp(
         all_sample,
         center_min,
         float(max(abs(gaps))),
+        min(signed),
+        max(signed),
     )
-    return base
+    return _reverse_metrics(base) if reverse else base

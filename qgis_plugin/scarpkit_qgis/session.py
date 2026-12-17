@@ -1,6 +1,7 @@
 """Portable sessions for sampled QGIS transects, including unfinished picks."""
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -12,19 +13,25 @@ from .engine import sk
 from .raster import ELEVATION_UNITS
 from .review import Interpretation, ProfileReview
 
-ARRAYS = ("distance", "mean", "median", "std", "min", "max", "valid_sample_counts")
-OPTIONS = ("window_shift", "surface_tolerance", "elevation_sigma", "correlation_length", "center_sigma")
+SWATH_STATISTICS = ("median", "std", "min", "max")
+ARRAYS = ("distance", "mean", *SWATH_STATISTICS, "valid_sample_counts")
+OPTIONS = ("slope_scale", "window_shift", "surface_tolerance", "elevation_sigma", "correlation_length", "center_sigma")
+PARAMETERS = {"upper_range", "lower_range", "scarp_center", "method", "stability_tolerance", "fit_scarp_face", *OPTIONS}
+
+
+def encode_arrays(swath, names):
+    arrays = {}
+    for name in names:
+        values = getattr(swath, name)
+        arrays[name] = np.where(np.isfinite(values), values.astype(object), None).tolist()
+    return arrays
 
 
 def encode(profile):
     swath, review = profile["swath"], profile["review"]
-    arrays = {}
-    for name in ARRAYS:
-        values = getattr(swath, name)
-        arrays[name] = np.where(np.isfinite(values), values.astype(object), None).tolist()
     return {
         **{k: v for k, v in profile.items() if k not in ("swath", "review", "crs")},
-        "samples": arrays, "requested": swath.requested_samples_per_position,
+        "samples": encode_arrays(swath, ARRAYS), "requested": swath.requested_samples_per_position,
         "notes": review.notes, "evidence": review.evidence,
         "alternatives": [
             {"name": a.name, "parameters": a.parameters, "notes": a.notes, "evidence": a.evidence}
@@ -48,13 +55,23 @@ def save_session(path, profiles, active):
             temp.unlink(missing_ok=True)
 
 
-def from_measurement(path, record):
-    # Old QGIS exports store the envelopes in a companion CSV.
+def archived_statistics(path, record):
+    if "input_csv" not in record:
+        if "swath_statistics" in record:
+            return {k: record["swath_statistics"][k] for k in SWATH_STATISTICS}
+        # With at most one valid sample, all four statistics are determined exactly.
+        if max(record["coverage"]["valid_samples_per_position"], default=0) <= 1:
+            mean = record["profile"]["elevation"]
+            return {"median": mean, "min": mean, "max": mean,
+                    "std": [None if v is None else 0.0 for v in mean]}
+        raise ValueError("This older JSON lacks swath statistics. Open the original session or the archived measurement.json with its profile.csv.")
     csv = path.with_name("profile.csv")
+    if not csv.is_file():
+        raise ValueError("Place the original profile.csv beside measurement.json and open it again.")
     if hashlib.sha256(csv.read_bytes()).hexdigest() != record["input_csv"]["sha256"]:
         raise ValueError("The profile.csv checksum differs from the archived measurement.")
-    table = np.genfromtxt(csv, delimiter=",", names=True, ndmin=1)
-    if record["unit"] != "m" or any(
+    table = np.atleast_1d(np.genfromtxt(csv, delimiter=",", names=True))
+    if any(
         not np.array_equal(table[col], np.asarray(record["profile"][col], float), equal_nan=True)
         for col in ("distance", "elevation")
     ):
@@ -63,6 +80,16 @@ def from_measurement(path, record):
     if (not np.array_equal(table["valid_samples"], coverage["valid_samples_per_position"])
             or not np.all(table["requested_samples"] == coverage["requested_samples_per_position"])):
         raise ValueError("The CSV and measurement coverage differ.")
+    return {k: table[k] for k in SWATH_STATISTICS}
+
+
+def from_measurement(path, record):
+    if "sampling" not in record or "coverage" not in record:
+        raise ValueError("Choose a QGIS measurement or a scarpkit session.")
+    if record["unit"] != "m":
+        raise ValueError("Expected a QGIS measurement in metres.")
+    coverage = record["coverage"]
+    statistics = archived_statistics(path, record)
     meta = dict(record["sampling"])
     meta.pop("projection_center", None)
     comparisons = record.get("interpretations", {})
@@ -70,8 +97,8 @@ def from_measurement(path, record):
         raise TypeError("Invalid archived interpretations.")
     return {
         "sampling": meta, "source": "", "parameters": record["parameters"],
-        "samples": {name: table[col] for name, col in zip(ARRAYS, (
-            "distance", "elevation", "median", "std", "min", "max", "valid_samples"))},
+        "samples": {"distance": record["profile"]["distance"], "mean": record["profile"]["elevation"],
+                    "valid_sample_counts": coverage["valid_samples_per_position"], **statistics},
         "requested": coverage["requested_samples_per_position"],
         "notes": record.get("notes", ""), "evidence": record.get("evidence", {}),
         "alternatives": comparisons.get("alternatives", []),
@@ -108,18 +135,34 @@ def decode(raw):
             raise ValueError("Invalid transect coordinates or pixel size.")
     if np.array_equal(meta["start"], meta["end"]):
         raise ValueError("The saved transect endpoints coincide.")
-    if type(meta["elevation_band"]) is not int or meta["elevation_band"] < 1:
+    if min(meta["pixel_size_m"]) <= 0:
+        raise ValueError("Invalid transect coordinates or pixel size.")
+    # QSpinBox represents band numbers with a signed C++ int.
+    if type(meta["elevation_band"]) is not int or not 1 <= meta["elevation_band"] <= 2**31 - 1:
         raise ValueError("Invalid DEM band.")
     arrays = {k: np.asarray(raw["samples"][k], dtype=float) for k in ARRAYS}
     x = arrays["distance"]
     if (x.ndim != 1 or len(x) < 2 or not np.isfinite(x).all() or np.any(np.diff(x) <= 0)
             or any(a.shape != x.shape or np.isinf(a).any() for a in arrays.values())):
         raise ValueError("Invalid profile samples.")
+    # The map projection uses the midpoint and length, whereas the fits use
+    # the saved distances. A different reference would silently move the pick.
+    dx, dy = np.subtract(meta["end"], meta["start"], dtype=float)
+    map_length = np.hypot(dx, dy) * meta["horizontal_unit_to_m"]
+    if not np.allclose([map_length, -2 * x[0], 2 * x[-1]], meta["length_m"], rtol=1e-9, atol=1e-6):
+        raise ValueError("The sampled profile and the transect geometry disagree.")
     counts, requested = arrays["valid_sample_counts"], raw["requested"]
     if (type(requested) is not int or requested < 1 or not np.isfinite(counts).all()
             or np.any((counts != np.floor(counts)) | (counts < 0) | (counts > requested))
             or any(not np.array_equal(counts > 0, np.isfinite(arrays[k])) for k in ARRAYS[1:-1])):
         raise ValueError("Invalid sample coverage.")
+    # Summation may move the mean a few ulps beyond the limits on a flat swath.
+    tolerance = 1e-10 * np.maximum(1., np.maximum(abs(arrays["min"]), abs(arrays["max"])))
+    if (np.any(arrays["mean"] < arrays["min"] - tolerance)
+            or np.any(arrays["mean"] > arrays["max"] + tolerance)
+            or np.any(arrays["std"] < 0) or np.any(arrays["median"] < arrays["min"])
+            or np.any(arrays["median"] > arrays["max"])):
+        raise ValueError("Invalid swath statistics.")
     arrays["valid_sample_counts"] = counts.astype(int)
     swath = sk.SwathProfile(**arrays, width=meta["width_m"], azimuth_deg=meta["azimuth_grid_deg"],
                             requested_samples_per_position=requested, unit="m")
@@ -128,11 +171,14 @@ def decode(raw):
         if bounds is not None and (np.shape(bounds) != (2,) or not np.isfinite(bounds).all()
                                    or bounds[0] >= bounds[1]):
             raise ValueError("Invalid fitting window.")
-    if p["method"] not in ("ols", "robust") or p.get("stability_tolerance", 0.2) != 0.2:
+    if (p.keys() - PARAMETERS or p["method"] not in ("ols", "robust")
+            or p.get("stability_tolerance", 0.2) != 0.2):
         raise ValueError("Unsupported fitting settings.")
     for key in (*OPTIONS, "scarp_center"):
         if p.get(key) is not None and (type(p[key]) not in (float, int) or not np.isfinite(p[key])):
             raise ValueError("Invalid measurement setting.")
+    if type(p.get("fit_scarp_face", False)) is not bool or (p.get("slope_scale") is not None and p["slope_scale"] <= 0):
+        raise ValueError("Invalid face analysis settings.")
     def checked_review(item):
         evidence, notes = item.get("evidence", {}), item.get("notes", "")
         if not isinstance(evidence, dict) or not all(isinstance(v, str) for v in evidence.values()) or not isinstance(notes, str):
@@ -150,14 +196,40 @@ def decode(raw):
         if not isinstance(name, str) or not name.strip() or name.strip().casefold() in names:
             raise ValueError("Each alternative must have a distinct name.")
         names.add(name.strip().casefold())
-        metrics = sk.measure_scarp(x, swath.mean, **alt["parameters"])
+        params = alt["parameters"]
+        if (not isinstance(params, dict) or params.keys() - PARAMETERS
+                or type(params.get("fit_scarp_face", False)) is not bool):
+            raise ValueError("Unsupported fitting settings.")
+        metrics = sk.measure_scarp(x, swath.mean, **params)
         evidence, notes = checked_review(alt)
         review.alternatives.append(Interpretation(name, alt["parameters"], metrics, evidence, notes))
     return {"sampling": meta, "source": raw["source"], "parameters": p, "review": review,
                 "swath": swath, "crs": crs, "selection": selection, "station_percent": station, "setup_length": length, "fault_id": fault_id}
 
 
-def read_session(path):
+def archived_differences(saved, current, alternatives):
+    """Compare the archived values with the actual fits restored in the panel."""
+    fields = (("vertical_separation", "Vs"), ("scarp_height", "H"),
+              ("max_slope_deg", "θmax"), ("uncertainty", "SE"), ("scarp_center", "C"))
+    results = [current, *(alt.metrics for alt in alternatives)]
+    differences = []
+    for index, (record, metrics) in enumerate(zip(saved, results), 1):
+        if record is None:
+            continue  # Old profiles without archived metrics cannot be compared.
+        for key, symbol in fields:
+            value = record.get(key)
+            actual = getattr(metrics, key, None)
+            if (key == "scarp_height" and key in record and value is None
+                    and actual is not None and not math.isfinite(actual)):
+                continue
+            if (actual is not None and type(value) in (int, float)
+                    and math.isclose(actual, value, rel_tol=1e-9, abs_tol=1e-9)):
+                continue
+            differences.append(f"{symbol} [{index}]")
+    return differences
+
+
+def read_session(path, *, audit=None):
     path = Path(path)
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
@@ -170,4 +242,16 @@ def read_session(path):
         profiles, active = [from_measurement(path, data)], 0
     if not isinstance(profiles, list) or type(active) is not int or not 0 <= active < len(profiles):
         raise ValueError("Invalid active profile.")
-    return [decode(p) for p in profiles], active
+    states = [decode(p) for p in profiles]
+    if audit is not None:
+        software = data.get("software")
+        version = software.get("scarpkit") if isinstance(software, dict) else software
+        audit["version"] = version if isinstance(version, str) else None
+        audit["metrics"] = []
+        if data.get("format") != "scarpkit-session":
+            for entry in [data, *profiles[0]["alternatives"]]:
+                metrics = entry.get("metrics")
+                if metrics is not None and not isinstance(metrics, dict):
+                    raise ValueError("Invalid measurement setting.")
+                audit["metrics"].append(metrics)
+    return states, active

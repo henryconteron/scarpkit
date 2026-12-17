@@ -8,7 +8,7 @@ import numpy as np
 from osgeo import gdal
 from qgis.core import QgsCoordinateReferenceSystem
 
-from .engine import _axis, _interpolate_grid, _reduce_swath
+from .engine import _axis, _grid_positions, _interpolate_grid, _reduce_swath
 
 ELEVATION_UNITS = {
     "metres": 1.0,
@@ -42,7 +42,7 @@ class Transect:
         )
 
 
-def raster_info(layer):
+def raster_info(layer, band_number=None):
     if layer is None or layer.providerType() != "gdal":
         raise ValueError("Select a local GDAL raster layer.")
     source = Path(layer.source())
@@ -53,6 +53,20 @@ def raster_info(layer):
     dataset = gdal.Open(str(source), gdal.GA_ReadOnly)
     if dataset is None:
         raise ValueError("The DEM could not be opened.")
+    if band_number is not None:
+        if not 1 <= band_number <= dataset.RasterCount:
+            raise ValueError("Select an existing elevation band.")
+        # GDAL reads the file directly, bypassing NoData edits on the QGIS
+        # provider. Never silently use a different mask from the selected band.
+        provider = layer.dataProvider()
+        if provider.userNoDataValues(band_number) or (
+            provider.sourceHasNoDataValue(band_number)
+            and not provider.useSourceNoDataValue(band_number)
+        ):
+            raise ValueError(
+                "The selected band overrides the DEM NoData settings. "
+                "Save a raster with the intended NoData mask and reload it."
+            )
     srs = dataset.GetSpatialRef()
     if srs is None or not srs.IsProjected():
         raise ValueError(
@@ -74,6 +88,8 @@ def elevation_unit_for_band(layer, band):
         return None
     try:
         dataset, _, _ = raster_info(layer)
+        if not 1 <= band <= dataset.RasterCount:
+            return None
         unit = dataset.GetRasterBand(band).GetUnitType().strip().lower()
     except (ValueError, RuntimeError):
         return None
@@ -86,7 +102,7 @@ def elevation_unit_for_band(layer, band):
 
 
 def sample_raster(layer, transect, elevation_unit, band_number=1):
-    dataset, xy_to_m, crs = raster_info(layer)
+    dataset, xy_to_m, crs = raster_info(layer, band_number)
     start, end = np.asarray(transect.start), np.asarray(transect.end)
     width, step = transect.width_m, transect.step_m
     length = float(np.linalg.norm(end - start) * xy_to_m)
@@ -182,11 +198,7 @@ def _pixel_coordinates(dataset, band_number, east, north):
     inverse = gdal.InvGeoTransform(transform) if transform else None
     if inverse is None:
         raise ValueError("The DEM needs an invertible affine geotransform.")
-    # Subtract the raster origin before applying the inverse linear part.
-    # Large map coordinates can otherwise put a boundary centre just outside.
-    dx, dy = east - transform[0], north - transform[3]
-    col = inverse[1] * dx + inverse[2] * dy
-    row = inverse[4] * dx + inverse[5] * dy
+    col, row = _grid_positions(east, north, transform, inverse)
     return row, col, transform
 
 

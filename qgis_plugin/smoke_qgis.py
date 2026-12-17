@@ -113,6 +113,20 @@ def verify_profile_sampling(dem):
     shallow_bend = ProfilePath.line_geometry([(500040, 4900160), (500100, 4900160.001), (500160, 4900160)])
     assert not ProfilePath(shallow_bend, dem.crs(), dem.crs(), 1).is_straight
 
+    # A centre on the first row must survive UTM rounding and an invalid
+    # neighbour. A true subpixel displacement must still require support.
+    edge = gdal.GetDriverByName("MEM").Create("", 3, 3, 1, gdal.GDT_Int16)
+    edge_band = edge.GetRasterBand(1)
+    edge_band.Fill(-999)
+    edge_band.SetNoDataValue(-999)
+    edge_band.WriteArray(np.array([[7]], dtype=np.int16), 1, 0)
+    for size_m in (0.1, 0.197, 12.474):
+        edge.SetGeoTransform((190000, size_m, 0, 9890000, 0, -size_m))
+        east = np.full((1, 3), 190000 + 1.5 * size_m)
+        north = 9890000 - np.array([[.5, .5001, .4999]]) * size_m
+        samples = sample_profile_grid(edge, 1, east, north, "metres")
+        np.testing.assert_equal(samples, [[7., np.nan, np.nan]])
+
     # The diagonal spans more than six million pixels but involves few samples.
     # Check cell centres, interpolation across a tile seam, masked neighbours,
     # affine rotation, band conversion, and both outside edges on the same grid.
@@ -349,17 +363,48 @@ def verify_explorer(iface, dem):
     assert output.origin.currentData() == "series"
     assert output.selected_ids() == [stations[1].id()]
     assert not output.list_buttons.isHidden()
+    def verify_preview():
+        with patch("scarpkit_qgis.output_panel.QDesktopServices.openUrl") as launch:
+            output.show_preview()
+            launch.assert_called_once()
+            pdf = Path(launch.call_args[0][0].toLocalFile())
+            assert pdf.read_bytes().startswith(b"%PDF")
+            assert not output.thumbnail.isHidden() and not output.thumbnail.pixmap().isNull()
+
+    assert output.layout_mode.currentData() == "plate"
+    verify_preview()
     output.check_all.click()
     assert output.selected_ids() == [f.id() for f in stations]
     output.check_none.click()
     assert output.selected_ids() == [] and series.selectedFeatureIds() == []
     for i in (1, 2, 3):
         output.features.item(i).setCheckState(Qt.CheckState.Checked)
+    verify_preview()
+    output.layout_mode.setCurrentIndex(output.layout_mode.findData("pages"))
+    verify_preview()
+    output.layout_mode.setCurrentIndex(output.layout_mode.findData("plate"))
     with TemporaryDirectory() as directory:
         pdf = Path(directory) / "sections.pdf"
         output.export_to(pdf)
         assert pdf.read_bytes().startswith(b"%PDF")
     assert sorted(series.selectedFeatureIds()) == [f.id() for f in stations[1:4]]
+    with TemporaryDirectory() as folder:
+        import csv
+        explorer.width.setValue(12)
+        csv_path = Path(folder) / "series.csv"
+        output.write(csv_path, "CSV")
+        with csv_path.open(encoding="utf-8-sig", newline="") as handle:
+            samples = list(csv.DictReader(handle))
+            assert {float(r["width_m"]) for r in samples} == {12.}
+            sample_ids = {r["id"] for r in samples}
+        gpkg = Path(folder) / "series.gpkg"
+        output.write(gpkg, "GPKG")
+        ds = ogr.Open(str(gpkg))
+        assert [f.GetField("ancho_m") for f in ds.GetLayer()] == [12.] * 3
+        assert {f.GetField("transect_id") for f in ds.GetLayer()} == sample_ids
+        ds = None
+        assert all(f["ancho_m"] == 10 for f in series.getFeatures())
+        explorer.width.setValue(10)
     explorer.tasks.setCurrentIndex(1)
     assert not explorer.generate_button.isEnabled()
     explorer.update_removal_menu()
@@ -492,11 +537,107 @@ def verify_fault_pick(plugin, dem):
     print("Fault pick and language switch preserve the DEM, swaths and fitting windows.")
 
 
+def verify_comparison_display():
+    """Exercise the installed comparison formatter without changing any profile."""
+    from scarpkit_qgis.language import translate
+    from scarpkit_qgis.review import _comparison_column, compare_interpretations
+
+    for language, point in (("es", ","), ("en", ".")):
+        def text(message, **values):
+            return translate(language, message, **values)
+
+        labels, digits, tied = _comparison_column([1.99939841588548, 1.9991082092394663], text)
+        assert labels == ["1" + point + "9994", "1" + point + "9991"]
+        assert digits == 5 and not tied
+        assert _comparison_column([1.2, 1.20000000001], text)[1:] == (8, True)
+        assert _comparison_column([0.0, -0.0, None, np.nan, np.inf, -np.inf], text) == (
+            ["0", "0", "—", "—", "—", "—"], 4, False
+        )
+
+        active = SimpleNamespace(vertical_separation=0.0, uncertainty=None, scarp_center=-2.5)
+        candidate = SimpleNamespace(vertical_separation=None, uncertainty=0.0, scarp_center=np.nan)
+        alternative = SimpleNamespace(name="B", metrics=candidate)
+
+        def show():
+            compare_interpretations(None, active, [alternative], text=text)
+
+        def inspect(dialog):
+            table = dialog.findChild(QTableWidget)
+            assert table.item(0, 1).text() == table.item(1, 2).text() == "0"
+            assert table.item(1, 1).toolTip() == text("Value unavailable")
+            assert table.item(0, 2).text() == table.item(1, 1).text() == "—"
+            assert table.item(0, 3).toolTip() == "-2" + point + "5"
+
+        use_dialog(SimpleNamespace(click=show), inspect)
+
+
+        from scarpkit_qgis.export import interpretation_comparison
+        from scarpkit_qgis.engine import sk
+        from qgis.PyQt.QtWidgets import QLabel
+
+        x = np.arange(21.)
+        z = 10 - np.clip((x - 8) / 4, 0, 1)
+        params = dict(upper_range=(0, 5), lower_range=(15, 20), scarp_center=10)
+        original, active = sk.measurement_record_and_metrics(x, z, unit="m", source="test", **params)
+        params.update(upper_range=(15, 20), lower_range=(0, 5))
+        alternative = SimpleNamespace(
+            name="B", parameters=params, notes="", evidence={}, metrics=sk.measure_scarp(x, z, **params),
+        )
+        swath = SimpleNamespace(distance=x, mean=z, coverage_summary=lambda *args: {})
+        info = interpretation_comparison(original, swath, [alternative])
+        assert info["span"] == 0 and info["order_conflict"] and info["signed_span"] == 2
+
+        def check_order(dialog):
+            assert any(("filas 2" if language == "es" else "rows 2") in label.text()
+                       for label in dialog.findChildren(QLabel))
+
+        use_dialog(SimpleNamespace(click=show), check_order)
+
+
+def verify_exported_transects(work):
+    """Preserve CSV IDs across provider renumbering, edits and horizontal units."""
+    from scarpkit_qgis.output_panel import OutputPanel
+
+    for epsg, unit in ((32618, 1.0), (3089, 1200 / 3937)):
+        uri = (f"LineString?crs=EPSG:{epsg}&field=estacion_m:double&field=azimut_deg:double"
+               "&field=longitud_m:double&field=ancho_m:double&field=separacion_m:double")
+        series = QgsVectorLayer(uri, "Transectos de prueba", "memory")
+        original = []
+        for i in range(5):
+            f = QgsFeature(series.fields())
+            f.setGeometry(QgsGeometry.fromWkt(f"LineString (0 {i}, 100 {i})"))
+            f.setAttributes([10.0*i, 90.0, 100.0, 5.0, 10.0])
+            original.append(f)
+        ok, added = series.dataProvider().addFeatures(original)
+        assert ok
+        ids = [added[i].id() for i in (1, 3, 4)]
+        assert series.startEditing()
+        assert series.changeGeometry(ids[0], QgsGeometry.fromWkt("LineString (0 1, 0 21)"))
+        assert series.changeGeometry(ids[1], QgsGeometry.fromWkt("LineString (0 3, 3 3, 3 7)"))
+        panel = SimpleNamespace(layer=series, e=SimpleNamespace(width=SimpleNamespace(value=lambda: 6.0)))
+        target = work / f"edited_{epsg}.gpkg"
+        OutputPanel.write_geometry(panel, target, ids)
+        ds = ogr.Open(str(target))
+        rows = {r["transect_id"]: (r["longitud_m"], r["azimut_deg"], r["ancho_m"], r["estacion_m"])
+                for r in ds.GetLayer()}
+        assert len(rows) == 3
+        for fid, length, bearing, station in zip(ids, [20, 7, 100], [0, None, 90], [10, 30, 40]):
+            size, direction, width, chainage = rows[f"T{fid:02d}"]
+            assert np.isclose(size, length * unit, rtol=1e-10)
+            assert (direction, width, chainage) == (bearing, 6.0, station)
+        ds = None
+        assert series.getFeature(ids[0])["longitud_m"] == 100.0
+        assert series.rollBack()
+    print("GeoPackage identifiers, geometry edits, bent lines and US feet verified.")
+
+
 def run(work):
     root = Path(__file__).resolve().parents[1]
     with ZipFile(root / "dist/scarpkit_qgis.zip") as archive:
         archive.extractall(work)
     sys.path.insert(0, str(work))
+    verify_comparison_display()
+    verify_exported_transects(work)
 
     from scarpkit_qgis import classFactory
 
@@ -561,6 +702,17 @@ def run(work):
     assert panel.export.isEnabled(), panel.status.text()
     panel.surface_tolerance.setValue(0.2)
     assert panel.metrics.surface_review.upper.status == "within_tolerance"
+    saved_windows = panel.windows.copy()
+    step = float(np.median(np.diff(panel.swath.distance)))
+    first = panel.swath.distance[np.searchsorted(panel.swath.distance, -45)]
+    panel.windows["upper"] = (first - step / 4, first + 4.25 * step)
+    panel.refresh()
+    assert panel.metrics.surface_review.upper.status == "insufficient_samples"
+    assert "Too few samples" in panel.results.text() and panel.warning_count > 0
+    assert "No review warnings" not in panel.results.text()
+    panel.windows = saved_windows
+    panel.refresh()
+    assert "Too few samples" not in panel.results.text()
     out = panel.export_to(work)
     assert {f.name for f in out.iterdir()} == {
         "profile.csv",
@@ -705,6 +857,8 @@ def run(work):
             Path(demo_zip), work, project, panel, canvas, main_window
         )
 
+    import runpy
+    runpy.run_path(str(root / "qgis_plugin/test_session_guards.py"))["verify_session_guards"](panel, work)
     verify_sessions(plugin, panel, iface, work)
     canvas.setLayers([])
     main_window.close()
@@ -722,6 +876,12 @@ def verify_interface(plugin, panel):
                      source="Línea", length=1400, dem="DEM x") == "Línea · 1.400,0 m · DEM x"
     assert translate("en", "{value:.2f} {unit}", value=1234.5, unit="m") == "1234.50 m"
     assert number(1.5).text() == "1.5" and number(1200).text() == "1200"
+    assert not panel.expand_review.isChecked()
+    assert panel.slope_scale.value() == 0 and not panel.fit_scarp_face.isChecked()
+    assert not panel.slope_scale.isVisibleTo(panel)
+    panel.expand_review.click()
+    assert panel.slope_scale.isVisibleTo(panel) and panel.fit_scarp_face.isVisibleTo(panel)
+    panel.expand_review.click()
     original = dict(panel.windows), panel.center
     value = panel.metrics.vertical_separation
     assert "149.80" in panel.results.text() and "Review before exporting" in panel.results.text()
@@ -749,6 +909,24 @@ def verify_interface(plugin, panel):
     assert np.isclose(panel.metrics.vertical_separation, changed)
     panel.undo()
     assert np.isclose(panel.metrics.vertical_separation, value)
+    assert panel.center is None
+    panel.window_fields["upper"][0].setValue(-1100)
+    panel.apply_distances()
+    assert panel.center is None and np.isclose(panel.metrics.vertical_separation, changed)
+    panel.undo()
+    manual = panel.metrics.scarp_center + 1.123456
+    panel.center_field.setValue(manual)
+    panel.apply_distances()
+    assert panel.center == round(manual, 3)
+    panel.undo()
+    panel.center = manual
+    panel.refresh()
+    panel.window_fields["upper"][0].setValue(-1100)
+    panel.apply_distances()
+    assert panel.center == manual
+    panel.undo()
+    panel.use_auto_center()
+    assert panel.windows == original[0] and panel.center is None
     plugin.set_language("es", persist=False)
     assert "Vs = 149,80 ± " in panel.results.text() and "Revisar" in panel.steps.text()
     assert panel.ax.get_xlabel() == "Distancia desde el centro del transecto (m)"
@@ -771,6 +949,38 @@ def verify_sessions(plugin, panel, iface, work):
     panel.notes.setText(previous_notes)
     saved = panel.export_to(work)
     before = json.loads((saved / "measurement.json").read_text(encoding="utf-8"))
+    # Export a single portable result via the same format selector as the desktop.
+    output = plugin.explorer.output
+    output.origin.setCurrentIndex(output.origin.findData("measure"))
+    output.output.setCurrentIndex(output.output.findData("data"))
+    output.format.setCurrentText("JSON")
+    standalone = work / "shared" / "field-measurement.json"
+    standalone.parent.mkdir()
+    assert output.run(standalone)
+    assert panel.exported
+    plugin.set_language("es", persist=False)
+    assert panel.exported and "✓ 6" in panel.steps.text()
+    assert "Revisa los ajustes proyectados" in panel.status.text()
+    plugin.set_language("en", persist=False)
+    assert panel.exported and "✓ 6 Export" in panel.steps.text()
+    panel.notes.setText("Edited after export")
+    assert not panel.exported
+    panel.notes.setText(previous_notes)
+    assert output.run(work / "preview-only.pdf", preview=True)
+    assert not panel.exported and "preview-only" not in output.status.text()
+    damaged = json.loads(standalone.read_text(encoding="utf-8"))
+    i = next(i for i, v in enumerate(damaged["profile"]["elevation"]) if v is not None)
+    damaged["profile"]["elevation"][i] = damaged["swath_statistics"]["max"][i] + 1
+    bad = work / "outside-envelope.json"
+    bad.write_text(json.dumps(damaged), encoding="utf-8")
+    try:
+        panel.open_session_from(bad)
+    except ValueError as exc:
+        assert "Invalid swath statistics" in str(exc)
+    else:
+        raise AssertionError("Accepted a swath mean outside the saved limits")
+    assert panel.metrics.vertical_separation == value
+    assert list(standalone.parent.iterdir()) == [standalone]
     # Include a half-finished interpretation alongside the completed one.
     width = panel.width.value()
     panel.width.setValue(width + 2 * panel.step.value())
@@ -860,6 +1070,17 @@ def verify_sessions(plugin, panel, iface, work):
     # Import an earlier measurement using the separate CSV and continue editing.
     view.open_session_from(saved / "measurement.json")
     assert view.metrics.vertical_separation == value
+    from scarpkit_qgis.session import ARRAYS
+    original_swath = view.swath
+    view.open_session_from(standalone)
+    assert view.metrics.vertical_separation == value
+    assert view.measurement_parameters()["scarp_center"] == before["parameters"]["scarp_center"]
+    for name in ARRAYS:
+        np.testing.assert_equal(getattr(view.swath, name), getattr(original_swath, name))
+    assert [a.name for a in view.review.alternatives] == [
+        a["name"] for a in before["interpretations"]["alternatives"]
+    ]
+    assert "Window shifts" in view.results.text()
     view.notes.setText("Reopened and edited")
     view.save_session_to(path)
     view.open_session_from(path)

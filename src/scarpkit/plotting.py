@@ -9,8 +9,9 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.transforms import offset_copy
 
-from .morphometry import ScarpMetrics
+from .morphometry import ScarpMetrics, _profile_array
 from .profiles import SwathProfile
+from .reporting import _fit_diagnostics
 
 
 def _format_text(message, **values):
@@ -102,6 +103,13 @@ def _draw_fitted_surfaces(
         x_l_ext, lower_line(x_l_ext), color="#d95f02", linestyle="--", linewidth=1.2
     )
 
+    scaled, face = metrics.scaled_slope, metrics.face_fit
+    if scaled and scaled.segment:
+        ax.plot(*zip(*scaled.segment), color="#006b69", lw=2.5, label=text("Slope at scale"))
+    if face and face.segment:
+        ax.plot(*zip(*face.segment), color="#784885", lw=2, label=text("Fitted face"))
+        if face.intersections:
+            ax.plot(*zip(*face.intersections), "o:", color="#784885", markersize=4)
     z_u0 = upper_line(x0)
     z_l0 = lower_line(x0)
     ax.annotate(
@@ -138,6 +146,17 @@ def _stats_text(
             f"    {text('Azimuth')} {swath.azimuth_deg:.0f}°"
             f"    {text('Width')} {swath.width:.0f} {unit}"
         )
+    scaled, face = metrics.scaled_slope, metrics.face_fit
+    if scaled:
+        summary = text(scaled.status)
+        if scaled.segment:
+            width = scaled.segment[1][0] - scaled.segment[0][0]
+            summary = f"{scaled.angle_deg:.2f}° ({width:.3g} {unit})"
+        lines.append(text("Slope at scale") + " · " + summary)
+    if face:
+        summary = f"{face.angle_deg:.2f}° · " if face.angle_deg is not None else ""
+        summary += f"H = {face.height:.2f} {unit}" if face.height is not None else text(face.status)
+        lines.append(text("Fitted face") + " · " + summary)
     if metrics.stability is not None:
         s = metrics.stability
         lines.append(
@@ -239,8 +258,8 @@ def plot_scarp(
     ``stats_box=False`` omite el recuadro de resultados, para interfaces que
     muestran el resumen fuera de la gráfica.
     """
-    x = swath.distance
-    z = swath.mean
+    x = _profile_array(swath.distance)
+    z = _profile_array(swath.mean)
     unit = unit or swath.unit or "m"
 
     if ax is None:
@@ -310,6 +329,12 @@ def plot_scarp(
             coverage=swath.coverage_summary(upper_range, lower_range),
             text=text,
         )
+        for interval, fitted in ((upper_range, metrics.upper_fit), (lower_range, metrics.lower_fit)):
+            if fitted and interval is not None and fitted.excluded_distances:
+                info = _fit_diagnostics(x, z, interval, fitted)
+                if "near-zero residuals after exclusions" in info["reasons"]:
+                    stats_text += "\n" + text("Near-zero residuals after screening. Check elevation resolution.")
+                    break
         _add_stats_box(fig, ax, stats_text)
 
     ax.set_xlabel(text("Cross-profile distance ({unit})", unit=unit), fontsize=10.5)
@@ -320,7 +345,11 @@ def plot_scarp(
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
     ax.grid(True, linestyle=":", alpha=0.5)
-    ax.legend(loc="upper right", frameon=True, fontsize=9)
+    if stats_box and fig.get_constrained_layout():
+        # Reserve space outside the data for both ascending and descending profiles.
+        ax.legend(loc="upper left", bbox_to_anchor=(1, 1), frameon=False, fontsize=9)
+    else:
+        ax.legend(loc="best", frameon=True, fontsize=9)
 
     if save_path is not None:
         fig.savefig(save_path, dpi=dpi)
@@ -351,8 +380,8 @@ def plot_measurement(
     width. Windows, excluded samples and every review note in the metrics are
     still drawn. ``unit`` names the common linear unit of both columns.
     """
-    x = np.asarray(distance, dtype=float)
-    z = np.asarray(elevation, dtype=float)
+    x = _profile_array(distance)
+    z = _profile_array(elevation)
     if x.shape != z.shape or x.ndim != 1:
         raise ValueError("distance y elevation deben ser arreglos 1D de igual longitud.")
 
@@ -416,7 +445,7 @@ def plot_measurement(
     axis.spines["top"].set_visible(False)
     axis.spines["right"].set_visible(False)
     axis.grid(True, linestyle=":", alpha=0.5)
-    axis.legend(loc="upper right", frameon=True, fontsize=9)
+    axis.legend(loc="best", frameon=True, fontsize=9)
 
     if save_path is not None:
         fig.savefig(save_path, dpi=dpi)

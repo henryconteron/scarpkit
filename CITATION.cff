@@ -1,15 +1,20 @@
 cff-version: 1.2.0
 message: "Cite the archived version of Scarpkit used in your study."
 title: Scarpkit
-version: 0.2.0
+version: "0.2.1rc17"
+date-released: 2026-12-17
 type: software
 abstract: >-
-  Scarpkit measures fault scarps from digital elevation models in QGIS and
-  Python. It samples swath profiles across a fault, fits the upper and lower
-  surfaces, and reports vertical separation, scarp height and maximum slope
-  with uncertainty and sensitivity checks. Each measurement is exported with
-  its transect geometry, elevation samples, fitting choices and a
-  reproducible JSON record.
+  Scarpkit is a QGIS plugin and Python library for fault-scarp morphometry.
+  This research release candidate estimates vertical separation between
+  two fitted surfaces at a common projection center. Users can sample
+  topographic swaths, compare fitting windows, inspect extrapolation and
+  export the geometry, sampled elevations and fit parameters. Automated
+  installation and export checks covered QGIS 3.34.15 and 4.4.0 on Windows.
+  A sensitivity range describes the effect of fitting choices. Independent
+  operator agreement and field accuracy remain to be established. The tested QGIS installer is in qgis_plugin/installers
+  inside the source archive. See docs/rc17.md for the SHA-256 and a known
+  external-mask issue with mixed GDAL installations in standalone Python.
 authors:
   - family-names: Conteron Moreta
     given-names: Henry Patricio

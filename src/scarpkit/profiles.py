@@ -19,6 +19,15 @@ SWATH_CSV_COLUMNS = ("distance", "elevation", "median", "std", "min", "max")
 SWATH_COVERAGE_COLUMNS = ("valid_samples", "requested_samples")
 
 
+def _real_array(values):
+    """Keep masked samples missing when NumPy drops the mask during stacking."""
+    if np.iscomplexobj(values):
+        raise ValueError("Las muestras del perfil deben ser números reales.")
+    if np.ma.isMaskedArray(values):
+        return np.ma.asarray(values, dtype=float).filled(np.nan)
+    return np.asarray(values)
+
+
 @dataclass
 class SwathProfile:
     """Perfil topográfico de franja (swath) perpendicular a una traza de falla."""
@@ -87,6 +96,8 @@ class SwathProfile:
 
 def swath_csv_text(swath: SwathProfile) -> str:
     """Serialise a swath profile exactly as :meth:`SwathProfile.to_csv` writes it."""
+    if np.ma.is_masked(swath.distance) or np.ma.is_masked(swath.valid_sample_counts):
+        raise ValueError("Las distancias y los recuentos de cobertura no pueden estar enmascarados.")
     columns = [
         swath.distance,
         swath.mean,
@@ -111,7 +122,7 @@ def swath_csv_text(swath: SwathProfile) -> str:
     buffer = io.StringIO()
     np.savetxt(
         buffer,
-        np.column_stack(columns),
+        np.column_stack([_real_array(col) for col in columns]),
         delimiter=",",
         header=",".join(names),
         comments="",
@@ -212,8 +223,28 @@ def _axis(span: float, step: float, span_roundoff: float = 0.0) -> np.ndarray:
     return np.linspace(-span / 2, span / 2, int(np.ceil(ratio)) + 1)
 
 
+def _grid_positions(east, north, transform, inverse):
+    """Map to fractional pixels, snapping only roundoff at cell centres.
+
+    Both affine transforms use GDAL order. Large projected origins can put
+    an exact centre just outside the DEM or give a NoData neighbour weight.
+    """
+    dx, dy = east - transform[0], north - transform[3]
+    sx = max(1., abs(transform[0]), np.max(np.abs(east)))
+    sy = max(1., abs(transform[3]), np.max(np.abs(north)))
+
+    def coordinate(a, b):
+        raw = a * dx + b * dy
+        tol = min(1e-6, 8 * np.finfo(float).eps * (abs(a) * sx + abs(b) * sy))
+        centre = np.rint(raw - 0.5) + 0.5
+        return np.where(abs(raw - centre) <= tol, centre, raw)
+
+    return coordinate(inverse[1], inverse[2]), coordinate(inverse[4], inverse[5])
+
+
 def _interpolate_grid(dem_data, rows, cols):
     """Interpolate at pixel-corner coordinates, requiring valid bilinear support."""
+    dem_data = _real_array(dem_data)
     valid = np.isfinite(dem_data)
     indices = [rows - 0.5, cols - 0.5]
     sampled = map_coordinates(
@@ -233,6 +264,9 @@ def _sample_swath(dem_data, rows, cols, distance, width, azimuth_deg) -> SwathPr
 
 
 def _reduce_swath(sampled, distance, width, azimuth_deg) -> SwathProfile:
+    sampled = _real_array(sampled)
+    if np.isinf(sampled).any():
+        sampled = np.where(np.isfinite(sampled), sampled, np.nan)
     counts = np.count_nonzero(np.isfinite(sampled), axis=0)
     if not counts.any():
         raise ValueError("La franja no tiene muestras válidas dentro del DEM.")
@@ -324,7 +358,9 @@ def extract_swath(
         eastings = center[0] + xx * nx + yy * tx
         northings = center[1] + xx * ny + yy * ty
 
-        cols, rows = _affine_xy(~src.transform, eastings, northings)
+        cols, rows = _grid_positions(
+            eastings, northings, src.transform.to_gdal(), (~src.transform).to_gdal()
+        )
         col0 = max(0, int(np.floor(cols.min() - 0.5)))
         row0 = max(0, int(np.floor(rows.min() - 0.5)))
         col1 = min(src.width, int(np.floor(cols.max() - 0.5)) + 2)
@@ -332,7 +368,7 @@ def extract_swath(
         if col1 <= col0 or row1 <= row0:
             raise ValueError("La franja no tiene muestras válidas dentro del DEM.")
         window = Window(col0, row0, col1 - col0, row1 - row0)
-        data = src.read(1, window=window, masked=True).astype(float).filled(np.nan)
+        data = _real_array(src.read(1, window=window, masked=True))
         data = (data * src.scales[0] + src.offsets[0]) * factor
         profile = _sample_swath(
             data, rows - row0, cols - col0, dist_along, width, azimuth_deg

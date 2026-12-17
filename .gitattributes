@@ -6,3 +6,10 @@ src/scarpkit/morphometry.py -text diff whitespace=trailing-space,cr-at-eol
 examples/data/lost_river/*.xyz -text diff
 examples/data/lost_river/*.mat binary
 examples/validation_operators/pilot/nura_piloto.sha256 -text whitespace=trailing-space,cr-at-eol
+
+# Preserve the exact source bytes bundled in the tested rc17 QGIS archive.
+src/scarpkit/*.py -text diff whitespace=trailing-space,cr-at-eol
+qgis_plugin/scarpkit_qgis/*.py -text diff whitespace=trailing-space,cr-at-eol
+qgis_plugin/scarpkit_qgis/metadata.txt -text diff whitespace=trailing-space,cr-at-eol
+qgis_plugin/README.md -text diff whitespace=trailing-space,cr-at-eol
+LICENSE -text diff whitespace=trailing-space,cr-at-eol

@@ -3,7 +3,7 @@ name=scarpkit
 qgisMinimumVersion=3.34
 qgisMaximumVersion=4.99
 description=Measure and review vertical separation on DEM transects
-version=0.2.0
+version=0.2.1rc17
 author=Henry Patricio Conteron Moreta
 email=conteron86@gmail.com
 about=Draw or place a transect, select two surfaces and export a reproducible scarp measurement. Explore swath profiles, generate transect series along a fault trace, fit upper and lower surfaces with uncertainty and sensitivity checks, and export PDF, SVG, PNG, CSV, XLSX, GeoPackage and JSON. Requires NumPy, SciPy, Matplotlib and GDAL in the QGIS Python environment; the standard QGIS installer for Windows includes them. XLSX export also needs openpyxl. Interface in English and Spanish.
@@ -11,6 +11,15 @@ homepage=https://github.com/henryconteron/scarpkit#readme
 repository=https://github.com/henryconteron/scarpkit
 tracker=https://github.com/henryconteron/scarpkit/issues
 category=Analysis
-experimental=False
+experimental=True
 tags=fault,scarp,morphometry,DEM,profile,swath,transect,geomorphology,tectonics,paleoseismology
-changelog=0.2.0: First stable release. Profile, transect series, scarp measurement and export in one panel; reproducible JSON with fit windows, center, uncertainty and review flags. Measurement panel: mode buttons with A/B/C shortcuts, undo/redo, result box with explained review warnings, step line, distance from start on a second axis, collapsible profile settings and a fixed action bar. Export: All/None and an inline preview. Spanish interface uses decimal commas.
+changelog=0.2.1rc17: Protect missing data, check restored sessions, stabilize shifted sample boundaries and preserve transect identity in GeoPackage exports.
+    0.2.1rc14: Inspect one sample at each window edge, see when a slope maximum leaves the face and compare Vs, tangent height and maximum slope before saving.
+    0.2.1rc13: Compare original and expanded fitting windows at the same center and optionally save a separate interpretation.
+    0.2.1rc12: Separate weak signals, incomplete checks and changes in local slope at a fixed center.
+    0.2.1rc10: Review outward shifts at three scales with a fixed center in previews and results.
+    0.2.1rc9: Show sensitivity to the inner edge of each suggested surface without changing the windows.
+    0.2.1rc8: Preview independently sized surface windows when the standard search lacks stable support.
+    0.2.1rc7: Optional preview of suggested surface windows with a fixed center, confirmation and undo.
+    0.2.1rc6: Optional read-only extrapolation review at a fixed center.
+    0.2.0: First stable release. Profile, transect series, scarp measurement and export in one panel; reproducible JSON with fit windows, center, uncertainty and review flags. Measurement panel: mode buttons with A/B/C shortcuts, undo/redo, result box with explained review warnings, step line, distance from start on a second axis, collapsible profile settings and a fixed action bar. Export: All/None and an inline preview. Spanish interface uses decimal commas.

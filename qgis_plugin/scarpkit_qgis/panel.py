@@ -14,9 +14,9 @@ from qgis.PyQt.QtWidgets import (
     QAbstractSpinBox,
     QBoxLayout,
     QButtonGroup,
+    QCheckBox,
     QComboBox,
     QDockWidget,
-    QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
     QFrame,
@@ -32,17 +32,21 @@ from qgis.PyQt.QtWidgets import (
 )
 
 from .engine import mark_incomplete_coverage, sk
-from .export import export_measurement
-from .language import Labels
+from .export import export_measurement, qgis_measurement_record
+from .expansion import ExpansionDialog
+from .extrapolation import ExtrapolationDialog
+from .language import Labels, TrimmedSpinBox
 from .raster import ELEVATION_UNITS, elevation_unit_for_band, raster_info, sample_raster
 from .review import (
     Interpretation,
     ProfileReview,
     compare_interpretations,
     edit_evidence,
+    interpretation_name_taken,
 )
-from .session import ARRAYS, OPTIONS, read_session, save_session
-
+from .session import ARRAYS, OPTIONS, archived_differences, read_session, save_session
+from .scale_review import check_scales, scale_text
+from .suggestions import SuggestionDialog
 
 UPPER_COLOR, LOWER_COLOR, CENTER_COLOR = "#387c81", "#b47a24", "#686868"
 # Status colours for light and dark QGIS themes.
@@ -50,8 +54,10 @@ TONES = {
     False: {"ok": "#2e7d32", "warn": "#b9770e", "severe": "#c0392b", "todo": "#8a8a8a"},
     True: {"ok": "#81c784", "warn": "#f0b429", "severe": "#ef5350", "todo": "#9e9e9e"},
 }
-SEVERE = {"surface order reversed", "fit sensitive to exclusions", "window sensitivity"}
+SEVERE = {"surface order changes with window shifts", "surface order reversed", "fit sensitive to exclusions", "window sensitivity"}
 EXPLANATIONS = {
+    "multiple steepest zones": "Several zones share the peak slope. Check the windows and the tangent height.",
+    "surface order changes with window shifts": "The signed gap changes sign. Verify the two surfaces and their projection.",
     "window sensitivity": "Moving a window by one step changes Vs by more than the tolerance. "
                           "Check that each window lies on one surface.",
     "incomplete window shifts": "Some window shifts leave the profile or have too few samples, "
@@ -66,19 +72,6 @@ EXPLANATIONS = {
     "center at face boundary": "The automatic center lies at the edge of the scarp face. Set the center yourself.",
     "95% center range crosses fit windows": "The 95% range of the center position reaches a fitting window.",
 }
-
-
-class TrimmedSpinBox(QDoubleSpinBox):
-    """Show 900 instead of 900.000 while keeping the configured precision."""
-
-    def textFromValue(self, value):
-        locale = self.locale()
-        text = locale.toString(float(value), "f", self.decimals())
-        text = text.replace(locale.groupSeparator(), "")
-        point = locale.decimalPoint()
-        if point in text:
-            text = text.rstrip("0").rstrip(point)
-        return text
 
 
 class ModeButtons(QWidget):
@@ -137,6 +130,16 @@ def number(value, minimum=0.0, maximum=100000.0, decimals=3):
     return box
 
 
+def _option_decimals(value, minimum):
+    """Allow extra decimals from a saved measurement without rounding its inputs."""
+    if value is None:
+        return minimum
+    for places in range(minimum, 18):
+        if round(value, places) == value:
+            return places
+    raise ValueError("The saved settings cannot be restored without changing their values.")
+
+
 class GraphCanvas(FigureCanvasQTAgg):
     """Canvas with a fixed preferred size.
 
@@ -188,7 +191,7 @@ class ScarpPanel(QDockWidget):
         self.setMinimumWidth(480)
         self.plugin = plugin
         self.selector = None
-        self.swath = self.metrics = self.geometry = None
+        self.swath = self.metrics = self.scale_review = self.geometry = None
         self.windows = {}
         self.center = None
         self._missing_fault_id = ""
@@ -216,6 +219,7 @@ class ScarpPanel(QDockWidget):
         session_row = QHBoxLayout()
         self.open_session_button = self.labels.button("Open session…")
         self.save_session_button = self.labels.button("Save session…")
+        self.labels.bind(self.save_session_button.setToolTip, "Save all profiles, including unfinished measurements, to resume later.")
         self.open_session_button.clicked.connect(self.open_session_dialog)
         self.save_session_button.clicked.connect(self.save_session_dialog)
         self.save_session_button.setEnabled(False)
@@ -355,19 +359,48 @@ class ScarpPanel(QDockWidget):
             "spatial error parameters and record the position uncertainty source."
         )
         review_form.addRow(self.labels.label("Center SD (m)"), self.center_sigma)
+        review_form.addRow(self.labels.label("Experimental measurements"))
+        self.slope_scale = number(0)
+        self._option_precision = {name: getattr(self, name).decimals() for name in OPTIONS}
+        self.slope_scale.setKeyboardTracking(False)
+        self.labels.bind(self.slope_scale.setSpecialValueText, "Off")
+        self.labels.bind(self.slope_scale.setToolTip, "Minimum horizontal span of the slope fit. Requires five samples.")
+        review_form.addRow(self.labels.label("Peak slope at scale (m)"), self.slope_scale)
+        self.fit_scarp_face = QCheckBox()
+        self.labels.bind(self.fit_scarp_face.setText, "Fit scarp face")
+        review_form.addRow(self.fit_scarp_face)
         review_options = QWidget()
         review_options.setLayout(review_form)
         review_options.hide()
-        expand_review = self.labels.button("Ajuste e incertidumbre")
-        expand_review.setCheckable(True)
-        expand_review.toggled.connect(review_options.setVisible)
-        layout.addWidget(expand_review)
+        self.expand_review = self.labels.button("Ajuste e incertidumbre")
+        self.expand_review.setCheckable(True)
+        self.expand_review.toggled.connect(review_options.setVisible)
+        self.extrapolation_button = self.labels.button("Review extrapolation")
+        self.labels.bind(self.extrapolation_button.setToolTip,
+                         "Compare windows at the same center without changing the measurement.")
+        self.extrapolation_button.clicked.connect(self.show_extrapolation)
+        tools = QHBoxLayout()
+        self.suggest_button = self.labels.button("Suggest windows…")
+        self.labels.bind(self.suggest_button.setToolTip,
+                         "Preview two fitting windows around the center. Use C to mark the center first.")
+        self.suggest_button.clicked.connect(self.show_suggestion)
+        tools.addWidget(self.suggest_button)
+        tools.addWidget(self.expand_review, 1)
+        layout.addLayout(tools)
+        self.expansion_button = self.labels.button("Compare windows…")
+        self.expansion_button.setObjectName("ScarpkitCompareWindows")
+        self.labels.bind(self.expansion_button.setToolTip,
+                         "Preview wider windows at the original center. Keep the measurement intact.")
+        self.expansion_button.clicked.connect(self.show_expansion)
+        checks = QHBoxLayout()
+        checks.addWidget(self.expansion_button)
+        checks.addWidget(self.extrapolation_button)
+        layout.addLayout(checks)
         layout.addWidget(review_options)
 
         self.status = QLabel()
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
-
         self.figure = Figure(figsize=(6.5, 4.5), dpi=100, layout="constrained")
         self.graph = GraphCanvas(self.figure)
         self.graph.setMinimumHeight(300)
@@ -433,6 +466,8 @@ class ScarpPanel(QDockWidget):
         self.elevation_unit.currentIndexChanged.connect(self.settings_changed)
         self.width.valueChanged.connect(self.settings_changed)
         self.step.valueChanged.connect(self.settings_changed)
+        self.slope_scale.valueChanged.connect(self.refresh)
+        self.fit_scarp_face.toggled.connect(self.refresh)
         self.method.currentIndexChanged.connect(self.refresh)
         self.window_shift.valueChanged.connect(self.refresh)
         self.surface_tolerance.valueChanged.connect(self.refresh)
@@ -443,7 +478,7 @@ class ScarpPanel(QDockWidget):
         self.set_status("Select a projected DEM and confirm its elevation unit.")
         self.draw_graph()
 
-    KEYS = {
+    KEYS = {  # noqa: RUF012  (shared read-only shortcut map)
         Qt.Key.Key_A: ("mode", "upper"),
         Qt.Key.Key_B: ("mode", "lower"),
         Qt.Key.Key_C: ("mode", "center"),
@@ -495,8 +530,11 @@ class ScarpPanel(QDockWidget):
 
     def set_status(self, message, error=False, **values):
         self.status_message = (message, error, values)
+        if "detail" in values:
+            values = {**values, "detail": self.text(str(values["detail"]))}
         self.status.setStyleSheet("color:#9f3028;" if error else "")
         self.status.setText(self.text(message, **values))
+        self.status.setVisible(bool(message))
 
     def fault_changed(self):
         if self.plugin.canvas.mapTool() is self.plugin.fault_tool:
@@ -506,7 +544,7 @@ class ScarpPanel(QDockWidget):
     def invalidate(self):
         self.remember_profile()
         self.profile_key = None
-        self.swath = self.metrics = None
+        self.swath = self.metrics = self.scale_review = None
         self.review = None
         self.reset_history()
         self.notes.clear()
@@ -523,6 +561,8 @@ class ScarpPanel(QDockWidget):
         self.band_changed()
         if layer is not None:
             try:
+                # Cell spacing is a property of the dataset. It still applies
+                # if the user switches away from a band with an edited mask.
                 _, xy_to_m, _ = raster_info(layer)
                 self.step.setValue(
                     min(layer.rasterUnitsPerPixelX(), layer.rasterUnitsPerPixelY())
@@ -581,7 +621,7 @@ class ScarpPanel(QDockWidget):
     def load_profile(self, start, end, placement, preserve_picks=False):
         self.remember_profile()
         self.profile_key = None
-        self.metrics = self.swath = None
+        self.metrics = self.scale_review = self.swath = None
         self.review = None
         self.notes.clear()
         self.update_review_controls()
@@ -788,7 +828,10 @@ class ScarpPanel(QDockWidget):
 
     def schedule_refresh(self):
         # Invalidate results before yielding to Qt for the plot redraw.
-        self.metrics = None
+        self.metrics = self.scale_review = None
+        self.exported = False
+        self.update_results()
+        self.update_steps()
         self.export.setEnabled(False)
         self.update_review_controls()
         QTimer.singleShot(0, self.refresh)
@@ -802,9 +845,20 @@ class ScarpPanel(QDockWidget):
     def apply_distances(self):
         if self.swath is None:
             return
-        windows = {side: tuple(box.value() for box in boxes)
-                   for side, boxes in self.window_fields.items()}
+        # Preserve the original picks at full precision for unchanged controls.
+        # In particular, displaying an automatic center does not make it manual.
+        windows = {}
+        for side, boxes in self.window_fields.items():
+            original = self.windows.get(side, (0., 0.))
+            windows[side] = tuple(
+                old if field.value() == displayed else field.value()
+                for field, old, displayed in zip(boxes, original, self._shown_windows[side])
+            )
         center = self.center_field.value()
+        if center == self._shown_center:
+            center = self.center
+        if self.windows == windows and center == self.center:
+            return
         try:
             params = self.measurement_parameters()
             params.update(upper_range=windows["upper"], lower_range=windows["lower"], scarp_center=center)
@@ -818,11 +872,17 @@ class ScarpPanel(QDockWidget):
         self.refresh()
 
     def refresh(self):
+        self.exported = False
         for side, fields in self.window_fields.items():
             for field, value in zip(fields, self.windows.get(side, (0., 0.))):
                 field.setValue(value)
+        self._shown_windows = {
+            side: tuple(box.value() for box in boxes)
+            for side, boxes in self.window_fields.items()
+        }
         self.center_field.setValue(self.center if self.center is not None else 0.)
-        self.metrics = None
+        self._shown_center = self.center_field.value()
+        self.metrics = self.scale_review = None
         self.export.setEnabled(False)
         if self.swath is None:
             return
@@ -839,11 +899,13 @@ class ScarpPanel(QDockWidget):
             except ValueError as exc:
                 self.set_status(str(exc), error=True)
             else:
+                self.scale_review = check_scales(
+                    self, self.windows["upper"], self.windows["lower"], self.metrics.scarp_center
+                )
                 self.export.setEnabled(True)
                 self.center_field.setValue(self.metrics.scarp_center)
-                self.set_status(
-                    "Review the projected lines and the sensitivity range before exporting."
-                )
+                self._shown_center = self.center_field.value()
+                self.set_status("Review the projected lines and the sensitivity range before exporting.")
         self.update_review_controls()
         self.draw_graph()
 
@@ -855,7 +917,7 @@ class ScarpPanel(QDockWidget):
             self.update_review_controls()
 
     def snapshot(self):
-        return dict(self.windows), self.center
+        return dict(self.windows), self.center, self.selection.currentData()
 
     def push_history(self):
         self.history.append(self.snapshot())
@@ -865,6 +927,7 @@ class ScarpPanel(QDockWidget):
 
     def restore_snapshot(self, state):
         self.windows, self.center = dict(state[0]), state[1]
+        self.selection.setCurrentIndex(self.selection.findData(state[2]))
         self.refresh()
 
     def undo(self):
@@ -889,6 +952,10 @@ class ScarpPanel(QDockWidget):
         top.tick_params(labelsize=8, colors="#596870")
 
     def update_setup_title(self):
+        title = self.text("Ajuste e incertidumbre")
+        if self.slope_scale.value() or self.fit_scarp_face.isChecked():
+            title += " · " + self.text("Experimental measurements active")
+        self.expand_review.setText(title)
         layer = self.dem.currentLayer()
         title = self.text("Profile and sampling")
         if layer is not None:
@@ -914,9 +981,15 @@ class ScarpPanel(QDockWidget):
             ("Transect", has_profile, None),
             ("Surfaces", surfaces == 2, f"{surfaces}/2" if has_profile and surfaces < 2 else None),
             ("Center", measured, center),
-            ("Review", measured and not self.warning_count,
-             self.text("{count} to check", count=self.warning_count)
-             if measured and self.warning_count else None),
+            (
+                "Review",
+                measured and not self.warning_count and bool(
+                    self.scale_review and self.scale_review.all_checks_available
+                    and not self.scale_review.marginal
+                ),
+                self.text("{count} to check", count=self.warning_count)
+                if measured and self.warning_count else None,
+            ),
             ("Export", self.exported, None),
         ]
         current = next((i for i, (_, done, _) in enumerate(steps) if not done), len(steps))
@@ -926,7 +999,7 @@ class ScarpPanel(QDockWidget):
             label = f"{i} {self.text(name)}" + (f" ({extra})" if extra else "")
             if done:
                 parts.append(f"<span style='color:{tone['ok']};'>✓ {label}</span>")
-            elif i - 1 == current and name == "Review":
+            elif i - 1 == current and name == "Review" and self.warning_count:
                 parts.append(f"<b style='color:{tone['warn']};'>▸ {label}</b>")
             elif i - 1 == current:
                 parts.append(f"<b>▸ {label}</b>")
@@ -955,9 +1028,29 @@ class ScarpPanel(QDockWidget):
             + self.text("Vs = {value:.2f} ± {se:.2f} {unit}", value=m.vertical_separation,
                         se=m.uncertainty, unit=unit)
             + f"</b></span> ({self.text('1 SE')})",
-            self.text("Height H {height} · Max. slope {slope:.1f}° · Center {center:.2f} {unit}",
+            self.text("Tangent height H {height} · Max. slope {slope:.1f}° · Center {center:.2f} {unit}",
                       height=height, slope=m.max_slope_deg, center=m.scarp_center, unit=unit),
         ]
+        if m.scaled_slope is not None:
+            slope = m.scaled_slope
+            if slope.segment is None:
+                lines.append(self.text("Slope at scale") + " · " + self.text(slope.status))
+            else:
+                lines.append(self.text(
+                    "Scaled slope {angle:.2f}° · requested {requested:.2f} m · fitted {actual:.2f} m",
+                    angle=slope.angle_deg, requested=slope.requested_span,
+                    actual=slope.segment[1][0] - slope.segment[0][0],
+                ))
+        if m.face_fit is not None:
+            face = m.face_fit
+            if face.height is not None:
+                lines.append(self.text("Fitted-face height {height:.2f} m", height=face.height))
+            if face.angle_deg is not None:
+                lines.append(self.text(
+                    "Face {angle:.2f}° · {used}/{total} samples · RMSE {rmse:.3g} m",
+                    angle=face.angle_deg, used=face.sample_count, total=face.available_count,
+                    rmse=face.residual_rmse,
+                ))
         stability = m.stability
         if stability is not None:
             lines.append(self.text(
@@ -978,6 +1071,25 @@ class ScarpPanel(QDockWidget):
                          + self.text("{value:.3g} {unit}", value=m.center_uncertainty.standard_error, unit=unit))
         warnings = []
         tone = self.tones()
+        for name, fit in (("upper", m.upper_fit), ("lower", m.lower_fit)):
+            if fit and fit.excluded_distances:
+                check = sk.reporting._fit_diagnostics(
+                    self.swath.distance, self.swath.mean, self.windows[name], fit,
+                )
+                if "near-zero residuals after exclusions" in check["reasons"]:
+                    warnings.append((
+                        tone["warn"], self.text("Near-zero residuals after exclusions on the {side} surface.",
+                                                side=self.text(name)),
+                        self.text("Check elevation resolution and compare with ordinary least squares."),
+                    ))
+        summary, notice = scale_text(self.text, self.scale_review)
+        lines.append(summary.replace("\n", "<br>"))
+        if notice:
+            warnings.append((tone["warn"], notice, self.text("Check the terrain before changing the window.")))
+        if m.face_fit is not None and m.face_fit.height is None:
+            warnings.append((tone["warn"], self.text(
+                "Fitted-face height unavailable · {reason}", reason=self.text(m.face_fit.status)
+            ), ""))
         reasons = list(stability.reasons) if stability is not None else []
         if m.center_uncertainty is not None:
             reasons += list(m.center_uncertainty.reasons)
@@ -987,7 +1099,13 @@ class ScarpPanel(QDockWidget):
             warnings.append((color, self.text(reason), detail))
         if m.surface_review is not None:
             for side_name, side in (("upper", m.surface_review.upper), ("lower", m.surface_review.lower)):
-                if side.status == "sensitive":
+                if side.status == "insufficient_samples":
+                    warnings.append((
+                        tone["warn"],
+                        self.text("Too few samples to review the {side} surface.", side=self.text(side_name)),
+                        self.text("Select at least three valid samples in each half."),
+                    ))
+                elif side.status == "sensitive":
                     warnings.append((tone["warn"], self.text("Surface halves (tolerance {value:.3g} {unit})",
                                                           value=m.surface_review.tolerance, unit=unit),
                                      self.text("The {side} surface: fits from its two halves disagree beyond the tolerance.",
@@ -1007,8 +1125,6 @@ class ScarpPanel(QDockWidget):
             for color, title, detail in warnings:
                 lines.append(f"<span style='color:{color};'>●</span> <b>{title}</b>"
                              + (f" · {detail}" if detail else ""))
-        else:
-            lines.append(f"<span style='color:{tone['ok']};'>●</span> {self.text('No review warnings')}")
         self.results.setText("<br>".join(lines))
 
     def measurement_parameters(self):
@@ -1017,6 +1133,8 @@ class ScarpPanel(QDockWidget):
             "lower_range": self.windows.get("lower"),
             "scarp_center": self.center,
             "method": self.method.currentData(),
+            "slope_scale": self.slope_scale.value() or None,
+            "fit_scarp_face": self.fit_scarp_face.isChecked(),
             "window_shift": self.window_shift.value() or None,
             "elevation_sigma": self.elevation_sigma.value() or None,
             "correlation_length": self.correlation_length.value() or None,
@@ -1028,35 +1146,128 @@ class ScarpPanel(QDockWidget):
         count = len(self.review.alternatives) if self.review is not None else 0
         self.evidence_button.setEnabled(self.review is not None)
         self.keep_button.setEnabled(self.metrics is not None)
+        self.suggest_button.setEnabled(self.swath is not None)
+        self.extrapolation_button.setEnabled(self.metrics is not None and self.swath is not None)
+        self.expansion_button.setEnabled(
+            self.metrics is not None and self.swath is not None and self.review is not None
+        )
         self.compare_button.setEnabled(count > 0)
         self.compare_button.setText(self.text("Compare ({count})…", count=count) if count else self.text("Compare…"))
         self.undo_button.setEnabled(bool(self.history) and self.swath is not None)
         self.redo_button.setEnabled(bool(self.future) and self.swath is not None)
 
+    def mark_unexported(self):
+        if self.exported:
+            self.exported = False
+            self.update_steps()
+
     def document_evidence(self):
         evidence = edit_evidence(self, self.review.evidence, self.metadata, text=self.text)
         if evidence is not None:
             self.review.evidence = evidence
+            self.mark_unexported()
 
     def save_notes(self, text):
         if self.review is not None:
             self.review.notes = text
+            self.mark_unexported()
 
     def keep_alternative(self):
         name, accepted = QInputDialog.getText(self, self.text("Keep interpretation"), self.text("Name"))
         name = name.strip()
         if not accepted:
             return
-        taken = {alternative.name.casefold() for alternative in self.review.alternatives}
-        if not name or name.casefold() in taken | {"current", self.text("Current").casefold()}:
+        if interpretation_name_taken(name, self.review.alternatives):
             self.set_status("Enter a distinct name for the interpretation.", error=True)
             return
+        self.mark_unexported()
         self.review.alternatives.append(Interpretation(
             name, self.measurement_parameters(), self.metrics,
             self.review.evidence.copy(), self.notes.text(),
         ))
         self.update_review_controls()
         self.set_status("Interpretation kept for this profile. Export to archive it.")
+
+    def show_suggestion(self, checked=False, *, independent=False):
+        swath = self.swath
+        if swath is None:
+            return
+        params = self.measurement_parameters()
+        center = self.center
+        source = "Marked center"
+        if center is None and self.metrics is not None:
+            center = self.metrics.scarp_center
+            source = "Current automatic center"
+        if center is None:
+            center = float((swath.distance[0] + swath.distance[-1]) / 2)
+            source = "Provisional midpoint"
+        try:
+            trial = sk.suggest_windows(
+                swath.distance, swath.mean, center, method=params["method"],
+                pixel_size=max(self.metadata.get("pixel_size_m") or (), default=None),
+                complete=swath.valid_sample_counts == swath.requested_samples_per_position,
+                surface_tolerance=params["surface_tolerance"],
+                independent_lengths=independent,
+            )
+        except (ValueError, TypeError, np.linalg.LinAlgError) as exc:
+            self.set_status(str(exc), error=True)
+            return
+        dialog = SuggestionDialog(self, trial, source, retried=independent)
+
+        def retry():
+            dialog.reject()
+            if self.swath is not swath or self.measurement_parameters() != params:
+                self.set_status("Profile changed. Request a new suggestion.", error=True)
+                return
+            self.show_suggestion(independent=True)
+
+        if dialog.guide_button is not None:
+            dialog.guide_button.clicked.connect(retry)
+
+        def apply():
+            if (not trial.can_apply or params["scarp_center"] is None
+                    or dialog.confirm is None or not dialog.confirm.isChecked()):
+                return
+            if self.swath is not swath or self.measurement_parameters() != params:
+                self.set_status("Profile changed. Request a new suggestion.", error=True)
+                return
+            if (self.windows == {"upper": trial.upper, "lower": trial.lower}
+                    and self.center == trial.center):
+                return
+            updated = dict(params, upper_range=trial.upper, lower_range=trial.lower, scarp_center=trial.center)
+            try:
+                sk.measure_scarp(swath.distance, swath.mean, **updated)
+            except (ValueError, np.linalg.LinAlgError) as exc:
+                self.set_status(str(exc), error=True)
+                return
+            self.push_history()
+            self.windows = {"upper": trial.upper, "lower": trial.lower}
+            self.center = trial.center
+            self.refresh()
+
+        dialog.accepted.connect(apply)
+        dialog.finished.connect(dialog.deleteLater)
+        dialog.open()
+
+    def show_expansion(self):
+        if self.metrics is None or self.swath is None or self.review is None:
+            return
+        dialog = ExpansionDialog(self)
+        dialog.finished.connect(dialog.deleteLater)
+        dialog.open()
+
+    def show_extrapolation(self):
+        if self.metrics is None or self.swath is None:
+            return
+        review = sk.review_extrapolation(
+            self.swath.distance, self.swath.mean, self.windows["upper"], self.windows["lower"],
+            self.metrics.scarp_center, method=self.metrics.method,
+            surface_tolerance=self.surface_tolerance.value() or None,
+        )
+        dialog = ExtrapolationDialog(self, review)
+        # Keep the dialog window-modal without a nested Qt event loop.
+        dialog.finished.connect(dialog.deleteLater)
+        dialog.open()
 
     def show_comparison(self):
         compare_interpretations(self, self.metrics, self.review.alternatives, text=self.text)
@@ -1098,7 +1309,7 @@ class ScarpPanel(QDockWidget):
                       and layer.bandCount() >= meta["elevation_band"]), None)
         self.plugin.cancel_capture()
         widgets = [self.dem, self.band, self.elevation_unit, self.width, self.step, self.method,
-                   self.selection, self.station, self.length, self.fault, self.notes,
+                   self.selection, self.station, self.length, self.fault, self.notes, self.fit_scarp_face,
                    *(getattr(self, name) for name in OPTIONS)]
         blockers = [QSignalBlocker(widget) for widget in widgets]
         self.dem.setLayer(layer)
@@ -1113,8 +1324,11 @@ class ScarpPanel(QDockWidget):
         self.station.setValue(state["station_percent"])
         self.length.setValue(state["setup_length"])
         self.method.setCurrentIndex(self.method.findData(params["method"]))
+        self.fit_scarp_face.setChecked(params.get('fit_scarp_face', False))
         for name in OPTIONS:
-            getattr(self, name).setValue(params.get(name) or 0)
+            field = getattr(self, name)
+            field.setDecimals(_option_decimals(params.get(name), self._option_precision[name]))
+            field.setValue(params.get(name) or 0)
         self.selection.setCurrentIndex(self.selection.findData(state["selection"]))
         self.windows = {side: tuple(params[side + "_range"]) for side in ("upper", "lower")
                         if params.get(side + "_range") is not None}
@@ -1151,7 +1365,19 @@ class ScarpPanel(QDockWidget):
                 self.set_status(str(exc), error=True)
 
     def open_session_from(self, path, confirm=False):
-        states, active = read_session(path)
+        audit = {}
+        states, active = read_session(path, audit=audit)
+        # Check each profile before replacing the current session. A spin box
+        # would otherwise silently clip or round a saved scientific setting.
+        for state in states:
+            for name in OPTIONS:
+                value = state["parameters"].get(name)
+                if value is None:
+                    continue
+                field = getattr(self, name)
+                _option_decimals(value, self._option_precision[name])
+                if not field.minimum() < value <= field.maximum():
+                    raise ValueError("The saved settings cannot be restored without changing their values.")
         profiles = {(s["source"], json.dumps(s["sampling"], sort_keys=True)): s for s in states}
         if len(profiles) != len(states):
             raise ValueError("Duplicate profile identifiers in session.")
@@ -1162,6 +1388,17 @@ class ScarpPanel(QDockWidget):
             return
         self.profiles = profiles
         self.restore_profile(active)
+        changes = archived_differences(audit["metrics"], self.metrics, self.review.alternatives)
+        if changes:
+            self.set_status(
+                "Recalculated results differ from the archive ({fields}). Review the measurements before exporting. The original file is unchanged.",
+                error=True, fields=", ".join(changes),
+            )
+        elif confirm and self.metrics is not None and audit["version"] and audit["version"] != sk.__version__:
+            self.set_status(
+                "Opened data from scarpkit {version}. Sensitivity may change when recalculated with this version.",
+                version=audit["version"],
+            )
 
     def open_session_dialog(self):
         path, _ = QFileDialog.getOpenFileName(self, self.text("Open session or QGIS measurement"), "", "JSON (*.json)")
@@ -1189,6 +1426,10 @@ class ScarpPanel(QDockWidget):
             self.set_status("Saved to {path}", path=destination)
 
     def export_to(self, parent):
+        record = self.measurement_record()
+        return export_measurement(parent, self.swath, self.crs, self.metrics, record, text=self.text)
+
+    def measurement_record(self):
         if self.metrics is None or self.review is None:
             raise ValueError("Choose valid fitting windows and a center before exporting.")
         metadata = self.metadata.copy()
@@ -1200,11 +1441,9 @@ class ScarpPanel(QDockWidget):
             point[0].x() + station * (point[1].x() - point[0].x()),
             point[0].y() + station * (point[1].y() - point[0].y()),
         ]
-        return export_measurement(
-            parent,
+        return qgis_measurement_record(
             self.swath,
             metadata,
-            self.crs,
             self.metrics,
             self.windows["upper"],
             self.windows["lower"],
@@ -1213,5 +1452,4 @@ class ScarpPanel(QDockWidget):
             window_shift=self.window_shift.value() or None,
             evidence=self.review.evidence,
             alternatives=self.review.alternatives,
-            text=self.text,
         )

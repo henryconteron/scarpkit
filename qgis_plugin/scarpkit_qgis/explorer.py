@@ -632,7 +632,7 @@ class ProfileExplorer(QDockWidget):
         if dem is not None and self.source is not None:
             source = self.source
             try:
-                dataset, scale, crs = raster_info(dem)
+                dataset, scale, crs = raster_info(dem, self.band.value())
                 self.path = ProfilePath(source.geometry, source.crs, crs, scale)
                 if self.unit.currentIndex() == 0:
                     raise ValueError("Confirma la unidad de elevación del DEM.")

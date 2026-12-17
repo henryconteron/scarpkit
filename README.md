@@ -8,9 +8,11 @@
 
 Explore topographic profiles, measure vertical separation between fitted surfaces, and export the geometry, elevation samples and fitting choices needed to reproduce each result.
 
-**[Download the QGIS plugin](https://github.com/henryconteron/scarpkit/releases/download/v0.2.0/scarpkit-qgis-0.2.0.zip)** · [Installation](#install-in-qgis) · [QGIS screenshots and PDFs](#porotoyacu-qgis-workflow) · [Python example](#run-the-included-teton-example) · [Citation](#citation)
+**[Download the QGIS plugin](https://github.com/henryconteron/scarpkit/releases/download/v0.2.1rc17/scarpkit-qgis-0.2.1rc17.zip)** · [Installation](#install-in-qgis) · [QGIS screenshots and PDFs](#porotoyacu-qgis-workflow) · [Python example](#run-the-included-teton-example) · [Citation](#citation)
 
-Current QGIS release `0.2.0`. Its measurement engine matches pre-release `0.2.0rc3.dev15`, tested with the Porotoyacu Fault on QGIS 3.34.15 and 4.4.0 for Windows. Version 0.2.0 also reworks the measurement panel: mode buttons with A/B/C shortcuts, undo and redo, a result box beside the graph and a step line. The Porotoyacu screenshots below show the earlier layout. The plugin manager and exported measurement JSON report the same Scarpkit version.
+**Research preview · 0.2.1rc17**
+
+Automated installation and export checks passed with QGIS 3.34.15 and 4.4.0 on Windows. The plugin and its measurement JSON both report `0.2.1rc17`. Independent operator testing and field validation of the experimental metrics remain open. [Release notes and limitations](docs/rc17.md)
 
 ![Teton Range front swath profile. The arrow shows 149.80 m of vertical separation between the fitted surfaces at the projection center.](docs/readme-teton-profile.png)
 
@@ -27,19 +29,33 @@ Current QGIS release `0.2.0`. Its measurement engine matches pre-release `0.2.0r
 
 [Detailed QGIS guide in Spanish](qgis_plugin/README.md) · [Methods and validation limits](#field-comparisons-and-limits)
 
+### Review a measurement
+
+1. Use **Suggest windows** to preview fitting intervals. Check that the two flanks represent the same displaced surface before accepting either interval.
+2. Open **Compare windows** and inspect the **Stability assistant**. It moves one window edge at a time, keeping the center fixed. The original interpretation stays active.
+3. Use **Review extrapolation** to inspect the projected surfaces. A small range under window shifts is conditional on the interpretation. Preserve plausible alternatives if they give different separations.
+
+Scale-dependent slope and face fitting are experimental options under **Fit and uncertainty**. [Screening rules and worked instructions in Spanish](qgis_plugin/README.md)
+
 ## Install in QGIS
 
-Use QGIS 3.34 or later with GDAL, NumPy, SciPy and Matplotlib available in the QGIS Python environment. [Release notes](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.0)
+The plugin requires QGIS 3.34 or later with GDAL, NumPy, SciPy and Matplotlib. Excel export also requires openpyxl. [Release notes](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.1rc17)
 
-1. In QGIS, open **Plugins → Manage and Install Plugins → Install from ZIP** and select `scarpkit-qgis-0.2.0.zip`.
+1. In QGIS, open **Plugins → Manage and Install Plugins → Install from ZIP** and select `scarpkit-qgis-0.2.1rc17.zip`.
 2. Load a local DEM in a projected CRS. Open **Plugins → scarpkit → Explorar perfiles**, select a DEM band and confirm its elevation unit.
 3. Draw a line or choose one from a vector layer. To measure a scarp, select a straight transect and click **Medir escarpe**. [Detailed QGIS guide in Spanish](qgis_plugin/README.md)
+
+**Verify the installer.** The SHA-256 of `scarpkit-qgis-0.2.1rc17.zip` is
+`86e25b71818ae72e216a8f40e48280f56864c9fca7c2a80da8f25bea765938ee`.
+If you downloaded the source archive from Zenodo, extract it once and select the [inner installer](qgis_plugin/installers/scarpkit-qgis-0.2.1rc17.zip) in QGIS. Leave the installer compressed.
 
 Use **Limpiar perfil** to clear map highlights and the active plot. The **Quitar…** menu removes an individual generated transect or an entire temporary series.
 
 Change the interface under **Plugins → scarpkit → Language… / Idioma…**. To place one perpendicular transect from the measurement panel, choose a fault layer and click **Use or pick fault line**. If one feature is already selected, Scarpkit uses it. Otherwise, click the trace on the map.
 
 ## Porotoyacu QGIS workflow
+
+These screenshots and PDFs illustrate an earlier interface. Panel layout and controls have changed in rc17.
 
 ![Scarpkit's Profile tab in QGIS, with a transect crossing the Porotoyacu Fault and an orange marker at the corresponding position on the map and elevation graph.](docs/qgis-profile-explorer.png)
 
@@ -75,7 +91,7 @@ The figures below were exported from the installed plugin using the Porotoyacu D
 Install from the tagged source and measure the included CSV. Run these commands from a terminal with Python and Git.
 
 ```bash
-git clone --branch v0.2.0 https://github.com/henryconteron/scarpkit.git
+git clone --branch v0.2.1rc17 https://github.com/henryconteron/scarpkit.git
 cd scarpkit
 python -m pip install .
 python -m scarpkit docs/benchmark_teton.csv --distance-column distance_m --elevation-column scarpkit_mean_m --upper -1050 -700 --lower 500 1800 --unit m --source "PyOSP Teton DEM clip, station 0.5" --output measurement_teton.json
@@ -93,6 +109,8 @@ metrics = sk.measure_scarp(**report["profile"], **report["parameters"])
 ```
 
 ## Measure from a DEM with Python
+
+> **External DEM masks.** Use an isolated Python environment. When Rasterio 1.5.2 inherited GDAL drivers from a QGIS installation, LIBERTIFF ignored an external mask in a test. Check the active driver and a known invalid pixel before interpreting profiles. [Diagnostic and scope](docs/rc17.md#external-raster-masks)
 
 Install the GIS dependencies with `python -m pip install ".[gis]"`. Replace the example file names with a projected DEM and a mapped fault trace. The example assumes a CRS in metres and a verified crossing at the swath midpoint. Choose the fitting windows and projection center for your own transect.
 
@@ -172,7 +190,7 @@ Run `python examples/benchmark_lost_river.py` for an offline comparison with six
 
 The optional spatial covariance model uses `elevation_sigma` and `correlation_length` in the profile's linear unit to propagate a stationary exponential elevation-error covariance, including dependence across both surface windows. The figure and JSON report show `spatial_uncertainty` alongside the residual fit SE. CSV accepts `--elevation-sigma` and `--correlation-length`. QGIS provides **Profile error SD (m)** and **Correlation length (m)**. Both parameters require an error model justified for the sampled profile. [Equations, validation and scope](docs/spatial-uncertainty.md)
 
-See the [release audit](docs/release-audit.md) for the software checks, data corrections and supported measurement workflow.
+See the [rc17 checks and known limitations](docs/rc17.md). The [earlier 0.2.0rc2 audit](docs/release-audit.md) documents the origin of the benchmark examples. Archived reports retain the software version used to create them.
 
 | Site and comparison | Profiles | Mean absolute difference |
 | --- | ---: | ---: |
@@ -183,7 +201,7 @@ See the [release audit](docs/release-audit.md) for the software checks, data cor
 
 Thirteen of 30 preselected Lost River transects supported the full DEM comparison. Agreement varied by sector. Reconstructing the fits on 22 archived curves with recovered windows yielded a mean absolute difference of 0.0029 m. That calculation used the published curves and fit geometry. [Wyoming methods and results](examples/validation_wyoming/README.md) · [Lost River methods and results](examples/validation_lost_river_catalogue/README.md)
 
-The Nura benchmarks compare the original photogrammetric DSM with local field controls in two spatially separated cohorts. The separate operator pilot uses ten coded transects and a versioned participant package. The Asal benchmark reconstructs scan lines from a published map and checks the original DEM against archived scarp elevations withheld from the reconstruction. [Nura methods](examples/validation_operators/README.md) · [Nura participant guide and downloads](examples/validation_operators/GU%C3%8DA.md) · [Asal methods](examples/validation_asal/README.md)
+The Nura benchmarks compare the original photogrammetric DSM with local field controls in two spatially separated cohorts. The legacy Nura participant download contains ten coded transects and its own dev14 plugin. Keep that protocol separate from rc17 testing. The Asal benchmark reconstructs scan lines from a published map and checks the original DEM against archived scarp elevations withheld from the reconstruction. [Nura methods](examples/validation_operators/README.md) · [Nura participant guide and downloads](examples/validation_operators/GU%C3%8DA.md) · [Asal methods](examples/validation_asal/README.md)
 
 The fit SE assumes independent residuals and fixed choices of samples, windows and center. Interpolated neighbors can share DEM cells. The report gives the range of separations obtained by moving the center anywhere between the windows with both lines fixed. The fitting-window check moves each window independently by one sample step by default. Set `window_shift` in Python, `--window-shift` on the command line or **Window shift (m)** in QGIS to use a distance appropriate to the study. These ranges describe geometric sensitivity. For a new site, record acquisition accuracy, units, datum and independent checks appropriate to the size of the offset. Field comparisons above evaluate vertical separation. Validation of tangent height and peak slope in the field remains open.
 
@@ -191,4 +209,6 @@ Python DEM extraction uses horizontal CRS units for distance, width and output e
 
 ## Citation
 
-Cite Henry Patricio Conteron Moreta, *scarpkit*, with the version or commit used in your study and the citation for each input dataset. [0.2.0 on GitHub](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.0) · [Archived dev14 DOI](https://doi.org/10.5281/zenodo.25020474) · [Project DOI](https://doi.org/10.5281/zenodo.24762172)
+Conteron Moreta, H. P. *Scarpkit* (0.2.1rc17) [Software]. [GitHub release](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.1rc17) · [Project DOI, all versions](https://doi.org/10.5281/zenodo.24762172)
+
+Cite the specific version used in your analysis and cite each input dataset separately. The project DOI resolves to the latest deposit. [Archived dev15](https://doi.org/10.5281/zenodo.25032509) · [Archived dev14](https://doi.org/10.5281/zenodo.25020474)

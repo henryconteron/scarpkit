@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import numpy as np
 from matplotlib.figure import Figure
 from qgis.core import (
     QgsFeature,
@@ -20,14 +21,14 @@ from qgis.PyQt.QtCore import QVariant
 from .engine import sk
 
 
-def export_measurement(
-    parent, swath, metadata, crs, metrics, upper, lower, *, center, notes,
-    window_shift=None, evidence=None, alternatives=(), text=None,
+def qgis_measurement_record(
+    swath, metadata, metrics, upper, lower, *, center, notes,
+    window_shift=None, evidence=None, alternatives=(),
 ):
     spatial = metrics.spatial_uncertainty
     center_error = metrics.center_uncertainty
     surface = metrics.surface_review
-    record = sk.measurement_record(
+    record, replay = sk.measurement_record_and_metrics(
         swath.distance,
         swath.mean,
         upper,
@@ -37,12 +38,18 @@ def export_measurement(
         notes=notes,
         scarp_center=center,
         method=metrics.method,
+        slope_scale=metrics.scaled_slope.requested_span if metrics.scaled_slope else None,
+        fit_scarp_face=metrics.face_fit is not None,
         window_shift=window_shift,
         elevation_sigma=spatial.elevation_sigma if spatial is not None else None,
         correlation_length=spatial.correlation_length if spatial is not None else None,
         center_sigma=center_error.center_sigma if center_error is not None else None,
         surface_tolerance=surface.tolerance if surface is not None else None,
     )
+    # The figure and GeoPackage must describe the same measurement as the JSON.
+    for key in ("vertical_separation", "scarp_height", "max_slope_deg", "uncertainty", "scarp_center"):
+        if not np.isclose(getattr(metrics, key), getattr(replay, key), rtol=1e-10, atol=1e-10, equal_nan=True):
+            raise ValueError("Recalculate the measurement before exporting.")
     record["sampling"] = metadata
     coverage = swath.coverage_summary(upper, lower)
     coverage["valid_samples_per_position"] = swath.valid_sample_counts.tolist()
@@ -51,6 +58,10 @@ def export_measurement(
         record["evidence"] = evidence
     if alternatives:
         record["interpretations"] = interpretation_comparison(record, swath, alternatives)
+    return record
+
+
+def export_measurement(parent, swath, crs, metrics, record, *, text=None):
     with TemporaryDirectory(prefix=".scarpkit-", dir=parent) as temp:
         work = Path(temp)
         csv = work / "profile.csv"
@@ -66,19 +77,20 @@ def export_measurement(
             json.dumps(record, ensure_ascii=False, allow_nan=False, indent=2) + "\n",
             encoding="utf-8",
         )
-        figure = Figure(figsize=(9, 5.4), layout="constrained")
+        figure = Figure(figsize=(10.8, 5.8), layout="constrained")
+        figure.get_layout_engine().set(h_pad=0.12, w_pad=0.12)
         sk.plot_scarp(
             swath,
             metrics,
-            upper,
-            lower,
+            record["parameters"]["upper_range"],
+            record["parameters"]["lower_range"],
             title=text("Scarp morphometry") if text else "Scarp morphometry",
             ax=figure.subplots(),
             show_windows=True,
             **({"text": text} if text else {}),
         )
         figure.savefig(work / "profile.pdf")
-        write_transect(work / "transect.gpkg", crs, metadata, record)
+        write_transect(work / "transect.gpkg", crs, record["sampling"], record)
         destination = Path(parent) / work.name[1:]
         work.rename(destination)
     return destination
@@ -102,7 +114,14 @@ def interpretation_comparison(record, swath, alternatives):
         entries.append(entry)
     values = [record["metrics"]["vertical_separation"],
               *(entry["metrics"]["vertical_separation"] for entry in entries)]
+    signed = [record["signed_separation"], *(entry["signed_separation"] for entry in entries)]
+    z = np.asarray(swath.mean, dtype=float)
+    tolerance = 64 * np.finfo(float).eps * max(1.0, np.max(np.abs(z[np.isfinite(z)])))
     return {
+        "signed_minimum_vs": min(signed),
+        "signed_maximum_vs": max(signed),
+        "signed_span": max(signed) - min(signed),
+        "order_conflict": bool(min(signed) < -tolerance and max(signed) > tolerance),
         "definition": "Observed range across the exported measurement and named alternatives on this profile.",
         "minimum_vs": min(values),
         "maximum_vs": max(values),

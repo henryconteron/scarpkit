@@ -3,9 +3,24 @@
 import numbers
 import string
 
-from qgis.PyQt.QtWidgets import QLabel, QPushButton
+from qgis.PyQt.QtWidgets import QLabel, QPushButton, QDoubleSpinBox
 
 ES = {
+    "Near-zero residuals after screening. Check elevation resolution.": "Residuos casi nulos tras el filtrado. Revisa la resolución vertical.",
+    "Near-zero residuals after exclusions on the {side} surface.": "Residuos casi nulos tras excluir puntos en la superficie {side}.",
+    "Check elevation resolution and compare with ordinary least squares.": "Comprueba la resolución vertical y compara con mínimos cuadrados ordinarios.",
+    "Recalculate the measurement before exporting.": "Vuelve a calcular la medición antes de exportar.",
+    "Check rows {rows}. The upper fit falls below the lower fit at the center. Vs is a magnitude.": "Revisa las filas {rows}. En el centro, el ajuste superior queda por debajo del inferior. Vs es una magnitud.",
+    "Recalculated results differ from the archive ({fields}). Review the measurements before exporting. The original file is unchanged.": "Los resultados recalculados difieren del archivo ({fields}). Revisa las mediciones antes de exportar. El archivo original sigue intacto.",
+    "Opened data from scarpkit {version}. Sensitivity may change when recalculated with this version.": "Datos de scarpkit {version}. La sensibilidad puede cambiar al recalcular con esta versión.",
+    "The sampled profile and the transect geometry disagree.": "La geometría del transecto y el perfil muestreado no coinciden.",
+    "The saved settings cannot be restored without changing their values.": "Los ajustes guardados no se pueden restaurar sin cambiar sus valores.",
+    "The selected band overrides the DEM NoData settings. Save a raster with the intended NoData mask and reload it.": "La banda seleccionada modifica los valores sin datos del DEM. Guarda un ráster con la máscara deseada y vuelve a cargarlo.",
+    "Transect export requires a projected CRS.": "Para exportar transectos se necesita un SRC proyectado.",
+    "The DEM has no usable horizontal unit.": "El DEM carece de una unidad horizontal válida.",
+    "Rename the existing transect_id field before exporting.": "Cambia el nombre del campo transect_id existente antes de exportar.",
+    "The transect selection has changed. Select the lines again.": "La selección de transectos cambió. Vuelve a elegir las líneas.",
+    "Could not copy all selected transects.": "No se pudieron copiar todos los transectos seleccionados.",
     "Language…": "Idioma…",
     "Measure scarp": "Medir escarpe",
     "Scarp morphometry": "Morfometría de escarpes",
@@ -35,9 +50,6 @@ ES = {
     "Draw a transect or choose a fault line. Then mark the upper and lower surfaces in the graph.": (
         "Dibuja un transecto o elige una línea de falla. Luego marca las superficies alta y baja en la gráfica."
     ),
-    "Drag upper window": "Marcar superficie alta",
-    "Drag lower window": "Marcar superficie baja",
-    "Click measurement center": "Marcar centro de medición",
     "Auto center": "Centro automático",
     "Robust fit": "Ajuste robusto",
     "Least squares": "Mínimos cuadrados",
@@ -120,8 +132,16 @@ ES = {
     "Checkpoint accuracy and source, gaps or vegetation": "Precisión y fuente de los puntos de control, huecos o vegetación",
     "Interpretations on this profile": "Interpretaciones del perfil",
     "Current": "Actual",
-    "Observed Vs range: {low:.4g}–{high:.4g} m (span {span:.4g} m).": (
-        "Rango observado de Vs de {low:.4g} a {high:.4g} m (amplitud de {span:.4g} m)."
+    "Observed Vs range: {low}–{high} m (span {span:.4g} m).": (
+        "Rango observado de Vs de {low} a {high} m (amplitud de {span:.4g} m)."
+    ),
+    "Value unavailable": "Valor no disponible",
+    "Vs range unavailable. Check the missing results.": "Rango de Vs no disponible. Revisa los resultados ausentes.",
+    "Extra digits help compare calculations. They do not increase field accuracy.": (
+        "Las cifras adicionales permiten comparar cálculos. La precisión de campo sigue siendo la misma."
+    ),
+    "Some values still coincide at eight significant digits. Hover for details.": (
+        "Algunos valores coinciden incluso con ocho cifras significativas. Pasa el cursor para ver el detalle."
     ),
     "Interpretation": "Interpretación",
     "Save": "Guardar",
@@ -137,11 +157,10 @@ ES = {
     "Could not open session. {detail}": "No se pudo abrir la sesión. {detail}",
     "Choose a folder for the measurement": "Selecciona una carpeta para la medición",
     "Could not export. {detail}": "No se pudo exportar. {detail}",
-    "Saved to {path}": "Medición guardada en {path}",
+    "Saved to {path}": "Guardado en {path}",
     "Resampling differs from the saved samples. Showing the archived profile and its interpretations.": (
         "El remuestreo difiere del guardado. Se muestra el perfil archivado con sus interpretaciones."
     ),
-    "Distance across transect (m)": "Distancia a lo largo del transecto (m)",
     "Elevation (m)": "Elevación (m)",
     "Incomplete DEM coverage": "Cobertura incompleta del DEM",
     "Cross-profile distance ({unit})": "Distancia del transecto ({unit})",
@@ -169,6 +188,13 @@ ES = {
     "Spatial model SD": "DE del modelo espacial",
     "Spatial + center model SD": "DE del modelo espacial y del centro",
     "center": "centro",
+    "Too few samples to review the {side} surface.": "Faltan muestras para revisar la superficie {side}.",
+    "Select at least three valid samples in each half.": "Selecciona al menos tres muestras válidas en cada mitad.",
+    "Could not update the exported swath width.": "No se pudo actualizar el ancho de franja exportado.",
+    "multiple steepest zones": "varias zonas de pendiente máxima",
+    "Several zones share the peak slope. Check the windows and the tangent height.": (
+        "Hay varias zonas con la misma pendiente máxima. Revisa las ventanas y la altura por tangente."
+    ),
     "upper": "alta",
     "lower": "baja",
     "{label} needs ≥3 samples per half": "{label} requiere ≥3 muestras por mitad",
@@ -295,6 +321,45 @@ ES.update({
 
 
 ES.update({
+    "Peak slope at scale (m)": "Pendiente máxima a escala (m)",
+    "Minimum horizontal span of the slope fit. Requires five samples.": "Distancia horizontal mínima del ajuste. Requiere cinco muestras.",
+    "Experimental measurements active": "Mediciones experimentales activas",
+    "Summary table. Choose JSON for a complete, editable measurement.": "Tabla resumen. Elige JSON para guardar la medición completa y editable.",
+    "Slope scale must be positive and finite.": "La escala de la pendiente debe ser positiva y finita.",
+    "Experimental measurements": "Mediciones experimentales",
+    "Fit scarp face": "Ajustar cara del escarpe",
+    "Slope at scale": "Pendiente a escala",
+    "Fitted face": "Cara ajustada",
+    "Face indistinguishable from a flank": "La pendiente de la cara no se distingue de un flanco",
+    "Face {angle:.2f}° · {used}/{total} samples · RMSE {rmse:.3g} m": (
+        "Cara {angle:.2f}° · {used}/{total} muestras · RMSE {rmse:.3g} m"
+    ),
+    "Surface fits miss the face endpoints": "Las superficies no coinciden con los extremos de la cara",
+    "Face height below noise threshold": "La altura no supera el umbral de ruido",
+    "Profile consistent with a single slope": "Perfil compatible con una sola pendiente",
+    "Fitted-face height unavailable · {reason}": "Altura de la cara sin estimación · {reason}",
+    "Fitted-face height {height:.2f} m": "Altura de la cara ajustada {height:.2f} m",
+    "Fewer than three positions between the windows": "Hay menos de tres posiciones entre las ventanas",
+    "Sample spacing is too coarse between the windows": "El espaciado entre muestras es demasiado grande para el tramo entre ventanas",
+    "No elevation change across the fitted profile": "La elevación es constante en el tramo de ajuste",
+    "The face fit did not converge": "El ajuste de la cara no convergió",
+    "Fewer than three positions on the fitted face": "Hay menos de tres posiciones sobre la cara ajustada",
+    "Face parallel to a fitted surface": "La cara es paralela a una de las superficies ajustadas",
+    "This older JSON lacks swath statistics. Open the original session or the archived measurement.json with its profile.csv.": "Este JSON antiguo carece de estadísticas de franja. Abre la sesión original o el archivo measurement.json del paquete junto con su profile.csv.",
+    "Place the original profile.csv beside measurement.json and open it again.": "Coloca el profile.csv original junto a measurement.json y vuelve a abrir la medición.",
+    "Choose a QGIS measurement or a scarpkit session.": "Elige una medición de QGIS o una sesión de scarpkit.",
+    "Expected a QGIS measurement in metres.": "Se esperaba una medición de QGIS en metros.",
+    "Invalid swath statistics.": "Las estadísticas de la franja son inconsistentes.",
+    "The profile.csv checksum differs from the archived measurement.": "La suma de verificación de profile.csv difiere de la registrada para esta medición.",
+    "Save all profiles, including unfinished measurements, to resume later.": "Guarda todos los perfiles, incluidas las mediciones en curso, para continuar después.",
+    "Insufficient support at this scale": "Muestras insuficientes a esta escala",
+    "No supported face intersections": "Sin dos intersecciones válidas entre las ventanas",
+})
+ES.update({
+    "surface order changes with window shifts": "se invierte el orden de las superficies al mover las ventanas",
+    "The signed gap changes sign. Verify the two surfaces and their projection.": "La diferencia cambia de signo. Verifica las dos superficies y su proyección.",
+    "Scaled slope {angle:.2f}° · requested {requested:.2f} m · fitted {actual:.2f} m": "Pendiente a escala {angle:.2f}° · solicitada {requested:.2f} m · ajustada {actual:.2f} m",
+    "Preview ready": "Vista previa lista",
     "Upper surface (A)": "Superficie alta (A)", "Lower surface (B)": "Superficie baja (B)",
     "Center (C)": "Centro (C)",
     "Drag across the upper surface in the graph. Shortcut: A": (
@@ -312,19 +377,18 @@ ES.update({
     ),
     "Redo the last undone change (Ctrl+Shift+Z)": "Rehace el último cambio deshecho (Ctrl+Shift+Z)",
     "Profile and sampling": "Perfil y muestreo",
-    "Steps": "Pasos", "Transect": "Transecto", "Surfaces": "Superficies", "Center": "Centro",
+    "Transect": "Transecto", "Surfaces": "Superficies", "Center": "Centro",
     "Review": "Revisar", "Export": "Exportar", "auto": "auto",
     "{count} to check": "{count} por revisar",
     "Distance from transect midpoint ({unit})": "Distancia desde el centro del transecto ({unit})",
     "Distance from start ({unit})": "Distancia desde el inicio ({unit})",
-    "Result": "Resultado",
     "Mark both surfaces to see the result.": "Marca las dos superficies para ver el resultado.",
     "Vs = {value:.2f} ± {se:.2f} {unit}": "Vs = {value:.2f} ± {se:.2f} {unit}",
     "1 standard error of the fits, conditional on the windows and center": (
         "1 error estándar de los ajustes, condicionado a las ventanas y al centro"
     ),
-    "Height H {height} · Max. slope {slope:.1f}° · Center {center:.2f} {unit}": (
-        "Altura H {height} · Pendiente máx. {slope:.1f}° · Centro {center:.2f} {unit}"
+    "Tangent height H {height} · Max. slope {slope:.1f}° · Center {center:.2f} {unit}": (
+        "Altura por tangente H {height} · Pendiente máx. {slope:.1f}° · Centro {center:.2f} {unit}"
     ),
     "No review warnings": "Sin avisos de revisión",
     "Review before exporting": "Revisa antes de exportar",
@@ -376,6 +440,294 @@ EN.update({
 })
 
 
+EN.update({
+    "Los intervalos de ajuste deben estar separados.": "Separate the fitting windows so they do not touch or overlap.",
+    "Cada intervalo de ajuste necesita dos límites finitos crecientes.": "Enter a start and a larger end distance for each window.",
+    "Se requieren al menos 3 puntos en cada segmento de superficie.": "Select at least three valid samples on each surface.",
+    "No hay suficientes puntos en la zona del escarpe entre los rangos dados.": "Leave at least three samples between the fitting windows.",
+    "Hay huecos de elevación en la cara del escarpe.": "Elevation data are missing between the fitting windows.",
+    "scarp_center debe estar entre los intervalos de ajuste.": "Place the center between the fitting windows.",
+    "Indica elevation_sigma y correlation_length juntos.": "Set both profile error SD and correlation length, or disable both.",
+    "center_sigma requiere scarp_center explícito, elevation_sigma y correlation_length. Usa un centro independiente del ruido del perfil.": (
+        "Center SD requires a manual center, profile error SD and correlation length. Choose a center independently of profile noise."
+    ),
+})
+ES.update({
+    "scarp_center debe estar entre los intervalos de ajuste.": "Coloca el centro entre las ventanas de ajuste.",
+    "Indica elevation_sigma y correlation_length juntos.": "Indica la DE del error del perfil y la longitud de correlación o desactiva ambas.",
+    "center_sigma requiere scarp_center explícito, elevation_sigma y correlation_length. Usa un centro independiente del ruido del perfil.": (
+        "La DE del centro requiere un centro manual, la DE del error del perfil y la longitud de correlación. Elige el centro independientemente del ruido del perfil."
+    ),
+})
+
+
+ES.update({
+    "Trial Vs {value} · Check surface order": "Vs de contraste {value} · Revisa el orden de las superficies",
+    "Review extrapolation": "Revisar extrapolación",
+    "Compare windows at the same center without changing the measurement.": "Compara ventanas en el mismo centro sin cambiar la medición.",
+    "One window needs 5–9 valid samples and the other at least 10. Check the original windows.": "Una ventana debe tener de 5 a 9 muestras válidas y la otra al menos 10. Revisa las ventanas originales.",
+    "The distance from the mean position of all valid samples to the center does not exceed the sampled window length.": "La distancia desde la posición media de todas las muestras válidas al centro no supera la longitud muestreada de la ventana corta.",
+    "Insufficient room to extend the window while keeping half the gap to the center.": "Falta espacio para ampliar la ventana y conservar la mitad de la distancia al centro.",
+    "Sampling does not permit a matching span with at least 10 points.": "El muestreo impide igualar la longitud con al menos 10 puntos.",
+    "The extension crosses missing elevations or a gap in sampling.": "La ampliación cruza un tramo sin elevaciones o un hueco del muestreo.",
+    "The extension leaves insufficient data for a valid fit.": "La ampliación deja muy pocos datos para un ajuste válido.",
+    "Original Vs {value} · Fixed center {center}": "Vs original {value} · Centro fijo {center}",
+    "Trial Vs {value} · ΔVs {delta:+.3f} m": "Vs de contraste {value} · ΔVs {delta:+.3f} m",
+    "Read-only comparison · {method}": "Comparación de solo lectura · {method}",
+    "No comparison available": "Sin contraste disponible",
+    "Extended upper": "Alta ampliada",
+    "Extended lower": "Baja ampliada",
+    "{a:.3f} to {b:.3f}": "{a:.3f} a {b:.3f}",
+    "Too few points": "Pocos puntos",
+    "Surface": "Superficie",
+    "Window (m)": "Ventana (m)",
+    "Used/total": "Usados/total",
+    "Extrapolation": "Extrapolación",
+    "Half-fit spread": "Rango por mitades",
+    "Extrapolation is measured from the nearest retained sample. Spread compares both half-fits and the full fit at the center.": "La extrapolación parte de la muestra retenida más cercana al centro. El rango compara en el centro los ajustes de ambas mitades y la ventana completa.",
+    "Original surfaces are reversed or coincide at the center.": "Las superficies originales se invierten o coinciden en el centro.",
+    "Trial surfaces are reversed or coincide. Check the windows.": "Las superficies de contraste se invierten o coinciden. Revisa las ventanas.",
+    "Incomplete DEM coverage in the proposed window.": "Cobertura incompleta del DEM en la ventana propuesta.",
+    "Too few retained points to check both halves.": "Faltan puntos retenidos para revisar ambas mitades.",
+    "No threshold set. Set Surface review tolerance under Fit and uncertainty to flag sensitive projections.": "Sin umbral. Para detectar proyecciones sensibles, define la tolerancia por superficie en Ajuste e incertidumbre.",
+    "Surface tolerance {value}": "Tolerancia por superficie {value}",
+    "Half-fit spread exceeds the surface tolerance.": "El rango por mitades supera la tolerancia por superficie.",
+    "Check that the added segment follows the same surface. Stability does not establish accuracy. The measurement and exports are unchanged.": "Verifica que el tramo añadido siga la misma superficie. La estabilidad no garantiza exactitud. La medición y las exportaciones se conservan.",
+    "The measurement and exports are unchanged.": "La medición y las exportaciones se conservan."
+})
+
+
+ES.update({
+    "Suggest windows…": "Sugerir ventanas…",
+    "Preview two fitting windows around the center. Use C to mark the center first.": "Previsualiza dos ventanas de ajuste. Puedes marcar primero el centro con C.",
+    "Suggested surfaces · Experimental": "Superficies sugeridas · Experimental",
+    "No reliable pair of windows": "Sin un par de ventanas fiable",
+    "Extend the transect on both sides. There is too little support at this resolution.": "Alarga el transecto a ambos lados. Faltan datos a esta resolución.",
+    "Insufficient continuous DEM coverage near the center. Check gaps and swath width.": "Falta cobertura continua del DEM cerca del centro. Revisa los huecos y el ancho de la franja.",
+    "Mark the center inside the profile using C.": "Marca el centro dentro del perfil con C.",
+    "The profile lacks a distinct central face with two consistent outer slopes. Check C or mark A and B manually.": "No se distingue una cara central con dos pendientes exteriores coherentes. Revisa C o marca A y B a mano.",
+    "The fitted surfaces are sensitive to the selected interval. Inspect slope breaks and mark A and B manually.": "Los ajustes cambian demasiado según el tramo. Revisa los quiebres y marca A y B a mano.",
+    "The half-window projections exceed your surface tolerance. Review both flanks manually.": "Las proyecciones por mitades exceden tu tolerancia por superficie. Revisa los dos flancos a mano.",
+    "Surface order is inconsistent. Check A, B and C manually.": "El orden de las superficies es inconsistente. Revisa A, B y C a mano.",
+    "Several scales give conflicting solutions. Inspect the profile for multiple scarps or terraces.": "Las escalas dan soluciones incompatibles. Revisa si hay varios escarpes o terrazas.",
+    "Provisional midpoint": "Punto medio provisional",
+    "Current automatic center": "Centro automático actual",
+    "Marked center": "Centro marcado",
+    "{source} · C = {center:.3f} m": "{source} · C = {center:.3f} m",
+    "Preview only. Confirm the same geomorphic surface on both sides and keep the scarp face out of A and B.": "Vista previa. Verifica que ambos lados correspondan a la misma superficie geomorfológica y que A y B excluyan la cara del escarpe.",
+    "Applying replaces both windows and fixes C at the displayed position. Undo with Ctrl+Z.": "Al aplicar se sustituyen ambas ventanas y se fija C en la posición indicada. Puedes deshacer con Ctrl+Z.",
+    "Apply windows": "Aplicar ventanas",
+    "Keep current selection": "Conservar selección",
+    "Use C on the graph to change the center before trying again.": "Usa C en la gráfica para cambiar el centro antes de repetir la búsqueda.",
+    "{label}    {a:.2f} to {b:.2f} m": "{label}    {a:.2f} a {b:.2f} m",
+    "Distance along profile (m)": "Distancia en el perfil (m)",
+    "Profile changed. Request a new suggestion.": "El perfil cambió. Solicita otra sugerencia.",
+    "Check the measurement settings before applying the windows.": "Revisa los parámetros de medición antes de aplicar las ventanas.",
+    "Dashed lines mark possible slope breaks. Check for channels, terraces, grabens and antithetic scarps.": "Las líneas discontinuas indican posibles quiebres. Revisa cauces, terrazas, graben y escarpes antitéticos."
+})
+
+
+ES.update({
+    "Matching scale pairs {count} · Half-fit spread at C    A {u:.3f} m    B {l:.3f} m": "Pares de escalas concordantes {count} · Rango por mitades en C    A {u:.3f} m    B {l:.3f} m",
+    "Only two adjacent scales agree. Review both limits carefully.": "Solo coinciden dos escalas contiguas. Revisa con atención ambos límites.",
+    "Preview only. Mark C on the graph, then request a new suggestion to apply it.": "Vista previa. Marca C en la gráfica y vuelve a solicitar la sugerencia para aplicarla.",
+    "Mark center (C)": "Marcar centro (C)",
+})
+
+
+ES.update({
+    "Preview only. Use A and B to mark your own windows on the profile.": "Solo vista previa. Marca tus propias ventanas en el perfil con A y B.",
+    "I checked both surfaces and the center on the map and profile.": "Revisé ambas superficies y el centro en el mapa y en el perfil.",
+})
+
+
+ES["Other adjacent scales disagree. Check the limits before marking."] = (
+    "Otras escalas contiguas discrepan. Comprueba los límites antes de marcar."
+)
+
+
+ES["Independent lengths · Visual guide only. Check both outer limits and draw A and B manually."] = (
+    "Longitudes independientes · Solo guía visual. Revisa los límites exteriores y marca A y B a mano."
+)
+
+
+ES.update({
+    "Try independent lengths": "Probar longitudes distintas",
+    "You can request an experimental guide. It cannot be applied directly.": "Puedes consultar una guía experimental. Los límites se marcan a mano.",
+    "Independent lengths did not yield a consistent pair. Check the transect or leave the measurement open.": "Con longitudes distintas tampoco se encontró un par coherente. Revisa el transecto o deja la medición pendiente.",
+})
+
+
+
+ES.update({
+    "no valid shifts (0/{n})": "sin pruebas válidas (0/{n})",
+    "{value:.3f} m (single shift)": "{value:.3f} m (una sola prueba)",
+    "{result} · partial": "{result} · parcial",
+    "{value:.3f} m ({valid}/{total})": "{value:.3f} m ({valid}/{total})",
+    "Move the inner edge away · Largest valid change in Vs    A {high}    B {low}": "Al alejar el borde interior · Cambio máximo válido en Vs    A {high}    B {low}",
+    "Valid shifts / tested on each side. A small change does not guarantee accuracy or measure total uncertainty.": "Pruebas válidas / ensayadas por lado. Un cambio pequeño no garantiza exactitud ni mide la incertidumbre total.",
+    "Some shifts failed. Check sample coverage, surface order and stability before marking.": "Se descartaron desplazamientos. Revisa la cobertura, el orden y la estabilidad de las superficies antes de marcar.",
+})
+
+
+ES.update({
+    "Multiple scales · Check the center, window limits and sampling parameters.":
+        "Varias escalas · Comprueba el centro, los límites de las ventanas y el muestreo.",
+    "Multiple scales · A does not project above B at C.":
+        "Varias escalas · La proyección de A en C queda a la altura de B o por debajo.",
+    "Multiple scales · Insufficient support. Check coverage and window limits.":
+        "Varias escalas · Datos insuficientes. Revisa la cobertura y los límites de las ventanas.",
+    "Outward shifts · {a:.3g} / {b:.3g} / {c:.3g} m · C fixed":
+        "Desplazamientos hacia fuera · {a:.3g} / {b:.3g} / {c:.3g} m · C fijo",
+    "Review {side} · Two consecutive shifts change Vs in the same direction.":
+        "Revisa {side} · Dos desplazamientos consecutivos cambian Vs en el mismo sentido.",
+    "Check the terrain before changing the window.":
+        "Comprueba el relieve antes de cambiar la ventana.",
+})
+
+
+ES.update({
+    "Multiple scales": "Varias escalas",
+    "A does not project above B at C. Check the selected sides.": "La proyección de A en C no supera la de B. Comprueba los lados.",
+    "Weak signal · The fitted separation is small relative to surface noise. Check C and both surfaces.": "Señal débil · La separación es pequeña frente al ruido de las superficies. Revisa C y ambas ventanas.",
+    "Too little support · Use longer windows on continuous terrain.": "Pocas muestras · Amplía las ventanas si el terreno es continuo.",
+    "The fit rejected over 20% of a window. Inspect the excluded samples.": "Se descartó más del 20 % de una ventana. Revisa las muestras excluidas.",
+    "Check gaps and incomplete swath coverage between and within the windows.": "Comprueba si hay huecos o cobertura incompleta en las ventanas y entre ellas.",
+    "The fit could not be checked. Inspect the profile and C.": "No se pudo comprobar el ajuste. Revisa el perfil y C.",
+    "Shift omitted on {side} · More than 20% excluded.": "Desplazamiento omitido en {side} · Se excluyó más del 20 %.",
+    "Insufficient data on {side}. Check gaps and extend the profile if possible.": "Datos insuficientes en {side}. Revisa los huecos y amplía el perfil si es posible.",
+    "Local slopes need uniform samples at whole-step offsets.": "Las pendientes locales requieren muestreo uniforme y desplazamientos múltiplos del paso.",
+    "Limited support for local slopes. Check the outer margins.": "Faltan muestras para las pendientes locales. Revisa los márgenes.",
+    "Incomplete coverage beyond the windows.": "Cobertura incompleta fuera de las ventanas.",
+    "Marginal slope contrast ({side}) · Check surface continuity on the map.": "Contraste marginal de pendientes ({side}) · Comprueba la continuidad en el mapa.",
+    "No scale alert. Confirm both surfaces independently.": "Sin alerta de escala. Confirma ambas superficies de forma independiente.",
+    "Vs changes with window shifts ({side})": "Vs cambia al desplazar la ventana ({side})",
+    "Local slopes disagree with the fit ({side})": "Las pendientes locales discrepan del ajuste ({side})",
+    "Both slope effects reinforce each other": "Los efectos de ambas pendientes se suman",
+    "Review {side}": "Revisa {side}"
+})
+
+
+ES.update({
+    'Compare windows…': 'Comparar ventanas…',
+    'Preview wider windows at the original center. Keep the measurement intact.': 'Compara ventanas más amplias sin alterar la medición original ni el centro.',
+    'Compare fitting windows': 'Comparar ventanas de ajuste',
+    'Automatic center held fixed': 'Centro automático fijado',
+    'Manual center held fixed': 'Centro manual fijado',
+    '{origin} · C = {c:.3f} m · {method}': '{origin} · C = {c:.3f} m · {method}',
+    'Add metres at either edge. Leave zero to keep an edge. Stop before the scarp face or another surface.': 'Añade metros a cada extremo. El cero conserva el límite original. Detente antes de la cara del escarpe o de otra superficie.',
+    'Toward C (m)': 'Hacia C (m)',
+    'Outward (m)': 'Hacia fuera (m)',
+    'Original (m)': 'Original (m)',
+    'Expanded (m)': 'Ampliada (m)',
+    'Hatching marks added ground. Open circles show excluded samples. The red segment is Vs at C.': 'El rayado indica la ampliación y los círculos huecos las muestras excluidas. El segmento rojo representa Vs en C.',
+    'I checked that the added segments belong to the same surfaces.': 'Verifiqué que los tramos añadidos pertenecen a las mismas superficies.',
+    'Expanded windows {n}': 'Ventanas ampliadas {n}',
+    'Save as alternative': 'Guardar como alternativa',
+    'Fit SE {se:.3f} m · Used A {a}/{na} · B {b}/{nb}': 'EE del ajuste {se:.3f} m · Usadas A {a}/{na} · B {b}/{nb}',
+    'Insufficient support for the scale check.': 'Faltan datos para la revisión de escala.',
+    'Only part of the scale check is available.': 'La revisión de escala es parcial.',
+    'Review': 'Revisar',
+    'Original · Vs {value:.3f} m': 'Original · Vs {value:.3f} m',
+    'Expanded · Vs {value:.3f} m': 'Ampliada · Vs {value:.3f} m',
+    'Preview unavailable': 'Vista previa no disponible',
+    'Unsaved preview · ΔVs {delta:+.3f} m · Added samples A +{a}, B +{b}': 'Vista previa sin guardar · ΔVs {delta:+.3f} m · Muestras añadidas A +{a}, B +{b}',
+    'The original remains active. Save the session or export to keep both.': 'La original sigue activa. Guarda la sesión o exporta la medición para conservar ambas.',
+    'Check surface order at C in both fits before saving.': 'Revisa el orden de las superficies en C en ambos ajustes antes de guardar.',
+    'Expanded from A {a} · B {b} · ΔVs {delta:+.3f} m': 'Ampliación desde A {a} · B {b} · ΔVs {delta:+.3f} m',
+    'Each original window must stay on its side of C.': 'Las ventanas originales deben quedar a lados opuestos de C.',
+    'The requested window extends beyond the profile.': 'La ventana solicitada sobrepasa el perfil.',
+    'Reduce the inward extension to keep C between the windows.': 'Reduce la ampliación hacia el centro para mantener C entre las ventanas.',
+    'An extended window adds no samples. Increase the distance or set both values to zero.': 'Una ventana no incorpora muestras. Aumenta la distancia o deja ambos valores de ese lado en cero.',
+    'A window crosses missing elevations or a sampling gap.': 'Una ventana cruza datos ausentes o un hueco de muestreo.',
+    'The profile needs a finite increasing axis and a valid center.': 'El perfil requiere distancias crecientes finitas y un centro válido.',
+    'The measurement changed. Reopen the comparison.': 'La medición cambió. Abre la comparación de nuevo.',
+    'Use finite, nonnegative extension distances.': 'Usa ampliaciones finitas mayores o iguales a cero.',
+    'Add samples to at least one window.': 'Añade muestras a una ventana como mínimo.',
+    'Leave at least three samples between the inner edges, including the edges.': 'Deja al menos tres muestras entre los límites interiores, incluidos los extremos.',
+})
+
+
+ES.update({
+    "Use the arrows to move one sample at a time, or enter metres.": "Usa las flechas para avanzar muestra a muestra o escribe una distancia en metros.",
+    "Invalid fitting window.": "Ventana de ajuste no válida.",
+    "The extension crosses missing elevations or a sampling gap.": "La ampliación cruza datos ausentes o un hueco de muestreo.",
+})
+
+
+ES.update({
+    'Expand in metres': 'Ampliar en metros',
+    'Edge sensitivity · ±1 sample': 'Sensibilidad por extremo · ±1 muestra',
+    'Stripes show additions, crosshatching shows removals. Open circles are excluded samples. The red segment is Vs at C.': 'Rayado simple al añadir y cruzado al retirar. Los círculos huecos indican exclusiones y el segmento rojo marca Vs en C.',
+    'I checked both surfaces and the limits of the scarp face.': 'Revisé ambas superficies y los límites de la cara del escarpe.',
+    'Window comparison {n}': 'Comparación de ventanas {n}',
+    'Select a change in Vs to inspect one edge. Each test starts from the original. Select a dash to see why it is unavailable.': 'Elige un cambio de Vs para ver su efecto sobre la medición original. Pulsa un guion para consultar por qué no hay resultado.',
+    'ΔVs (m)': 'ΔVs (m)',
+    'A · Inner': 'A alta · interior',
+    'A · Outer': 'A alta · exterior',
+    'B · Inner': 'B baja · interior',
+    'B · Outer': 'B baja · exterior',
+    'Add one': 'Sumar una',
+    'Remove one': 'Quitar una',
+    'Measurement': 'Medida',
+    'Original': 'Original',
+    'Alternative': 'Alternativa',
+    'Δ vs original': 'Δ respecto a la original',
+    'Vertical separation Vs (m)': 'Separación vertical Vs (m)',
+    'Tangent height H (m)': 'Altura por tangente H (m)',
+    'Raw maximum slope (°)': 'Pendiente máxima sin suavizar (°)',
+    'n/a': 'n/d',
+    'Original maximum outside the new face. Check the inner edges.': 'El máximo original quedó fuera de la nueva cara del escarpe. Revisa los límites interiores.',
+    'Some tied maxima are outside the new face. At least one remains inside.': 'Algunos máximos empatados quedaron fuera de la nueva cara. Al menos uno sigue dentro.',
+    'Outside {lost}/{total} · × on the profile': 'Fuera {lost}/{total} · × en el perfil',
+    'Updating preview…': 'Actualizando la vista previa…',
+    'Choose an edge to compare with the original.': 'Elige un extremo para comparar con la medición original.',
+    'Alternative · Vs {value:.3f} m': 'Alternativa · Vs {value:.3f} m',
+    'Original A {a} · B {b} · ΔVs {delta:+.3f} m': 'Original A {a} · B {b} · ΔVs {delta:+.3f} m',
+    'No adjacent sample at this end of the profile.': 'No hay otra muestra en este extremo del perfil.',
+    'Cannot locate the original slope maximum.': 'No se puede localizar el máximo original de pendiente.',
+    'Preview wider windows at the original center. Keep the measurement intact.': 'Compara ampliaciones o cambia una muestra por extremo sin alterar la medición original.',
+})
+
+
+ES.update({
+    'Stability assistant…': 'Asistente de estabilidad…',
+    'Choose a valid alternative to review both sets of eight edge movements.': 'Elige una alternativa válida para revisar los ocho movimientos de cada opción.',
+    'Stability assistant': 'Asistente de estabilidad',
+    'Checking both windows…': 'Revisando ambas ventanas…',
+    'Copy summary': 'Copiar resumen',
+    'Back to comparison': 'Volver a comparar',
+    'Copied': 'Copiado',
+    'Checking movements · {n}/16': 'Revisando movimientos · {n}/16',
+    '{v:+.2f} %': '{v:+.2f} %',
+    '{v:.2f} %': '{v:.2f} %',
+    'Added samples · {n}': 'Muestras añadidas · {n}',
+    'Removed samples · {n}': 'Muestras retiradas · {n}',
+    'Coverage unavailable': 'Cobertura no disponible',
+    'Separate whole-window check incomplete': 'Prueba de ventanas completas con resultados parciales',
+    'Largest change at': 'Movimiento de mayor efecto',
+    ' (+{n} tied)': ' (+{n} en empate)',
+    'The fit changed which shared samples it used. Inspect the distances above.': 'El ajuste cambió las muestras comunes que utiliza. Revisa las distancias indicadas arriba.',
+    'Excluded': 'Excluidas',
+    'Reinstated': 'Reincorporadas',
+    '{side} excludes at least 20 %': '{side} excluye al menos el 20 %',
+    '{side} retains fewer than five samples': '{side} conserva menos de cinco muestras',
+    'Gap or partial coverage in the test area': 'Hay huecos o cobertura parcial en la zona de prueba',
+    'Check the optional face fit': 'Revisa el ajuste opcional de la cara',
+    'Incomplete tests. Do not compare maxima. Inspect the missing movements.': 'Pruebas incompletas. Evita comparar máximos y revisa los movimientos sin resultado.',
+    'Review required. If the surfaces or center cannot be justified, abstain.': 'Revisión necesaria. Si no puedes justificar las superficies o el centro, abstente de medir.',
+    'Check the terrain. Lower sensitivity alone does not establish accuracy.': 'Verifica el terreno. Una menor sensibilidad por sí sola no demuestra mayor exactitud.',
+    'Valid movements': 'Movimientos válidos',
+    'Largest |ΔVs|': 'Mayor |ΔVs|',
+    'Selected change': 'Cambio seleccionado',
+    'An inner edge moved. Recheck the face and the maximum slope.': 'Se movió un extremo interior. Revisa la cara y la pendiente máxima.',
+    'Both measurements': 'Ambas mediciones',
+    'Each movement starts from its own column. Percentages use that column’s Vs.': 'Cada columna parte de sus propias ventanas y usa su propia Vs para calcular los porcentajes.',
+    'One sample': 'Una muestra',
+    'Excluded and reinstated refer only to samples shared by the two fits. Distances are from the transect midpoint.': 'Las exclusiones y reincorporaciones se refieren a muestras comunes a ambos ajustes. Las distancias se miden desde el punto medio del transecto.',
+})
+
+
 def _swap_separators(formatted):
     # Spanish uses a decimal comma and a dot for thousands.
     return formatted.translate(str.maketrans({",": ".", ".": ","}))
@@ -397,6 +749,19 @@ def translate(language, source, /, **values):
     if not values:
         return message
     return _SPANISH.format(message, **values) if language == "es" else message.format(**values)
+
+
+class TrimmedSpinBox(QDoubleSpinBox):
+    """Show 900 instead of 900.000 while keeping the configured precision."""
+
+    def textFromValue(self, value):
+        locale = self.locale()
+        text = locale.toString(float(value), "f", self.decimals())
+        text = text.replace(locale.groupSeparator(), "")
+        point = locale.decimalPoint()
+        if point in text:
+            text = text.rstrip("0").rstrip(point)
+        return text
 
 
 class Labels:

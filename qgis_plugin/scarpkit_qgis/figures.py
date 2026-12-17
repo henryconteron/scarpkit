@@ -401,9 +401,11 @@ def write_figures(
                 for fig in figures():
                     doc.savefig(fig, dpi=opts.dpi)
                     fig.clear()
-        elif len(sections) == 1 or mode == "overlay":
+        elif filename.suffix.lower() != ".zip":
+            # The inline PNG represents page one, using the full set of axis limits.
             fig = next(figures())
             fig.savefig(filename, dpi=opts.dpi)
+            fig.clear()
         else:
             from zipfile import ZipFile, ZIP_DEFLATED
             from io import BytesIO
@@ -426,7 +428,8 @@ def scarp_figure(filename, panel, title, dpi, fixed=None):
     with rc_context(
         {"pdf.fonttype": 42, "svg.fonttype": "none", "font.family": "DejaVu Sans"}
     ):
-        fig = Figure(figsize=(7.1, 4.9), layout="constrained")
+        fig = Figure(figsize=(7.1, 5.5), layout="constrained")
+        fig.get_layout_engine().set(h_pad=0.12, w_pad=0.12)
         ax = fig.subplots()
         sk.plot_scarp(
             panel.swath,
@@ -437,12 +440,15 @@ def scarp_figure(filename, panel, title, dpi, fixed=None):
             show_windows=True,
             text=panel.text,
         )
-        ax.set_title(title, loc="left", fontweight="bold", fontsize=11)
+        heading = ax.set_title(title, loc="left", fontweight="bold", fontsize=11)
         if fixed is not None:
             from matplotlib.backends.backend_agg import FigureCanvasAgg
 
             # Measure the native caption, ticks and legend before fixing the physical axes.
-            FigureCanvasAgg(fig).draw()
+            canvas = FigureCanvasAgg(fig)
+            canvas.draw()
+            # A short axis at a fixed scale must still leave room for the full legend.
+            legend_h = ax.get_legend().get_window_extent(canvas.get_renderer()).height * 25.4 / fig.dpi
             bounds = (*ax.get_xlim(), *ax.get_ylim())
             w, h, _ = dimensions(bounds, fixed, fixed.width, fixed.height)
             fw, fh = fig.get_size_inches() * 25.4
@@ -450,7 +456,19 @@ def scarp_figure(filename, panel, title, dpi, fixed=None):
             left, right = pos.x0 * fw, (1 - pos.x1) * fw
             bottom, top = pos.y0 * fh, (1 - pos.y1) * fh
             fig.set_layout_engine("none")
-            fw = max(165.0, left + w + right)
+            # Captions can be wider than a short transect at a fixed scale.
+            # Leave a full column for the legend without stretching the data axes.
+            renderer = canvas.get_renderer()
+            column = max([w, heading.get_window_extent(renderer).width * 25.4 / fig.dpi + 3]
+                         + [t.get_bbox_patch().get_window_extent(renderer).width * 25.4 / fig.dpi + 5
+                            for t in ax.texts if t.get_bbox_patch() is not None])
+            label_w = ax.xaxis.label.get_window_extent(renderer).width * 25.4 / fig.dpi
+            left = max(left, (label_w - w) / 2 + 3)
+            column = max(column, label_w + 3)
+            fw = max(165.0, left + column + right)
+            ax.get_legend().set_bbox_to_anchor((column / w, 1))
+            top = max(top, (ax.yaxis.label.get_window_extent(renderer).height * 25.4 / fig.dpi - h) / 2 + 3)
+            bottom = max(bottom, legend_h + 5 - h)
             fh = bottom + h + top
             fig.set_size_inches(fw / 25.4, fh / 25.4)
             ax.set_position([left / fw, bottom / fh, w / fw, h / fh])

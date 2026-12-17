@@ -192,3 +192,16 @@ def test_station_requires_an_unambiguous_trace_and_preserves_single_line_directi
     ) == list(first.coords)
     with pytest.raises(ValueError, match="conectada"):
         _extract_single_line(gpd.GeoDataFrame(geometry=[first, second]))
+
+
+@pytest.mark.parametrize("step", [0.1, 0.197, 12.474])
+def test_utm_pixel_centres_leave_true_interpolation_gaps(step):
+    from scarpkit.profiles import _grid_positions, _interpolate_grid
+
+    gt = from_origin(190000, 9890000, step, step)
+    east = np.full(3, 190000 + 1.5 * step)
+    north = 9890000 - step * np.array([.5, .5001, .4999])
+    c, r = _grid_positions(east, north, gt.to_gdal(), (~gt).to_gdal())
+    data = np.full((3, 3), np.nan)
+    data[0, 1] = 7.
+    np.testing.assert_equal(_interpolate_grid(data, r, c), [7., np.nan, np.nan])
