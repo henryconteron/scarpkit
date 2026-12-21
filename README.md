@@ -2,7 +2,7 @@
 
 **Fault-scarp morphometry in QGIS and Python**
 
-[![DOI for Scarpkit 0.2.1rc17](https://zenodo.org/badge/DOI/10.5281/zenodo.25335249.svg)](https://doi.org/10.5281/zenodo.25335249)
+[![DOI for Scarpkit 0.2.1rc17](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25335249-007396.svg)](https://doi.org/10.5281/zenodo.25335249)
 [![CI](https://github.com/henryconteron/scarpkit/actions/workflows/ci.yml/badge.svg)](https://github.com/henryconteron/scarpkit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
