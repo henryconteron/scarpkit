@@ -1,23 +1,32 @@
 # Scarpkit
 
-**Fault-scarp morphometry in QGIS and Python**
+**Fault-scarp morphometry in QGIS and Python** · [Español](README.es.md)
 
 [![DOI for Scarpkit 0.2.1rc17](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25335249-007396.svg)](https://doi.org/10.5281/zenodo.25335249)
 [![CI](https://github.com/henryconteron/scarpkit/actions/workflows/ci.yml/badge.svg)](https://github.com/henryconteron/scarpkit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Scarpkit is an open-source QGIS plugin and Python library for measuring **vertical separation** across fault scarps. Extract profiles from a digital elevation model (DEM), fit a surface on each side of a scarp and inspect how your choice of fitting windows and projection center affects the result.
+Scarpkit is an open-source QGIS plugin and Python library for measuring **vertical separation across fault scarps**. Extract a profile or a swath from a digital elevation model (DEM). Compare how the estimate changes when you move the fitting windows or the projection center. Save the samples and fit parameters so another researcher can reproduce the measurement.
 
-**[Download the QGIS plugin](https://github.com/henryconteron/scarpkit/releases/download/v0.2.1rc17/scarpkit-qgis-0.2.1rc17.zip)** · [Guía en español](qgis_plugin/README.md) · [Reproduce the example](#synthetic-example) · [Evidence and limits](#field-comparisons-and-limits) · [Cite](#citation)
+**[Download for QGIS](https://github.com/henryconteron/scarpkit/releases/download/v0.2.1rc17/scarpkit-qgis-0.2.1rc17.zip)** · [Install](#install-in-qgis) · [Python example](#synthetic-example) · [Evidence and limits](#field-comparisons-and-limits) · [Cite](#citation)
 
 ![Synthetic elevation profile with two fitting windows. Projecting both fitted lines to the center gives 3.0 m of vertical separation.](docs/synthetic-profile.png)
 
-**Why project both surfaces to the same position?** The two marked elevations differ by 4.6 m. The 4% slope accounts for 1.6 m over 40 m. Projecting both lines to the center isolates the **3.0 m** separation built into this synthetic profile. In the field, interpreting that separation as fault displacement requires evidence that the two flanks preserve the same original surface.
+**Why does a 4.60 m elevation difference give 3.00 m of separation?** In this synthetic profile, the two marked points are 40 m apart. The 4% slope accounts for 1.60 m of the difference. Projecting both fitted lines to the same position recovers the **3.00 m** built into the profile.
+
+[Input data · 501 samples](examples/synthetic-scarp.csv) · [View the rc17 result](examples/synthetic-scarp-result.json) · [Download CSV](https://github.com/henryconteron/scarpkit/raw/refs/heads/main/examples/synthetic-scarp.csv) · [Download JSON](https://github.com/henryconteron/scarpkit/raw/refs/heads/main/examples/synthetic-scarp-result.json) · [Offline example · EN / ES](https://github.com/henryconteron/scarpkit/raw/refs/heads/main/docs/Scarpkit-rc17.html)
+
+The figure illustrates the calculation. The JSON contains the original Python result. Field interpretation requires independent evidence that the two flanks preserve the same original surface.
 
 **Research preview · 0.2.1rc17**  
 Developed by [Henry Patricio Conteron Moreta](https://orcid.org/0009-0004-8681-3594). Automated installation, measurement and export checks passed on QGIS 3.34.15 and 4.4.0 for Windows. [Release notes and limitations](docs/rc17.md)
 
 ## How it works in QGIS
+
+1. Select a projected DEM and draw a profile or generate transects along a fault trace.
+2. Mark both surfaces and choose a projection center. Compare alternative fits without replacing your first interpretation.
+3. Export the profile, figure and measurement report. [Guía de instalación y medición en español](qgis_plugin/README.md#instalación-y-medición)
+
 
 | Tab | Workflow |
 | --- | --- |
@@ -54,7 +63,7 @@ Change the interface under **Plugins → scarpkit → Language… / Idioma…**.
 
 ## Synthetic example
 
-Use the [501-sample CSV](examples/synthetic-scarp.csv) to reproduce the figure above. The two planar surfaces follow `z = 103 − 0.04x` and `z = 100 − 0.04x`, with distance and elevation in metres. A smooth transition joins them from −9 to +9 m. Each fit uses 156 samples outside the transition. The projection center is fixed at 0 m.
+Use the [501-sample CSV](examples/synthetic-scarp.csv) to reproduce the measurement illustrated above. The two planar surfaces follow `z = 103 − 0.04x` and `z = 100 − 0.04x`, with distance and elevation in metres. A smooth transition joins them from −9 to +9 m. Each fit uses 156 samples outside the transition. The projection center is fixed at 0 m.
 
 From the repository root, use Python 3.9 or later. The example file is in the current documentation. For the archived rc17 release, [download the CSV separately](https://raw.githubusercontent.com/henryconteron/scarpkit/main/examples/synthetic-scarp.csv) and place it in `examples/`.
 
@@ -63,7 +72,7 @@ python -m pip install .
 python -m scarpkit examples/synthetic-scarp.csv --upper -45 -14 --lower 14 45 --center 0 --method ols --unit m --source "Synthetic scarp, 4 percent slope" --output synthetic.json --figure synthetic.svg
 ```
 
-The command writes a JSON report and an SVG measurement plot. Use new output names when repeating the command. The expected vertical separation is **3.00 m**. This checks the calculation for known geometry. Field accuracy and agreement between independent operators remain open questions.
+The command writes a JSON report and an SVG measurement plot. Use new output names when repeating the command. Compare `metrics.vertical_separation` with the [reference JSON](examples/synthetic-scarp-result.json). The expected separation is **3.00 m** to two decimal places. The SVG layout differs from the explanatory figure above. This checks the calculation for known geometry. Field accuracy and agreement between independent operators remain open questions.
 
 To replay the measurement from the saved samples and fitting parameters in Python, run
 
