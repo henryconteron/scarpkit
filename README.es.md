@@ -14,7 +14,9 @@ Scarpkit permite medir la **separación vertical entre dos superficies** a parti
 
 En el perfil sintético, dos puntos separados 40 m tienen cotas de 103,80 y 99,20 m. La pendiente del 4 % explica 1,60 m de la diferencia. Al proyectar ambas rectas a la misma posición se recuperan los **3,00 m** introducidos en el ejemplo.
 
-[Ver las 501 muestras](examples/synthetic-scarp.csv) · [Ver el resultado de rc17](examples/synthetic-scarp-result.json) · [Descargar CSV](https://github.com/henryconteron/scarpkit/raw/refs/heads/main/examples/synthetic-scarp.csv) · [Descargar JSON](https://github.com/henryconteron/scarpkit/raw/refs/heads/main/examples/synthetic-scarp-result.json) · [Ficha sin conexión · ES / EN](https://github.com/henryconteron/scarpkit/raw/refs/heads/main/docs/Scarpkit-rc17.html)
+[Ver las 501 muestras](examples/synthetic-scarp.csv) · [Ver el resultado de rc17](examples/synthetic-scarp-result.json) · [CSV original](https://github.com/henryconteron/scarpkit/raw/refs/heads/main/examples/synthetic-scarp.csv) · [JSON original](https://github.com/henryconteron/scarpkit/raw/refs/heads/main/examples/synthetic-scarp-result.json)
+
+**Copia sin conexión.** Haz clic derecho en [Guardar la ficha bilingüe en HTML](https://github.com/henryconteron/scarpkit/raw/refs/heads/main/docs/Scarpkit-rc17.html) y elige **Guardar enlace como**. Conserva la extensión `.html` y abre el archivo guardado en tu navegador. Incluye el CSV y el JSON.
 
 El ejemplo usa mínimos cuadrados ordinarios entre −45 y −14 m y entre +14 y +45 m. Cada ventana contiene 156 muestras. Con el centro en 0 m, el campo `metrics.vertical_separation` del JSON da 3,00 m al redondear a dos decimales. La figura ilustra el cálculo. La salida gráfica del programa tiene otro diseño.
 

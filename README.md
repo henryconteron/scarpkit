@@ -14,7 +14,9 @@ Scarpkit is an open-source QGIS plugin and Python library for measuring **vertic
 
 **Why does a 4.60 m elevation difference give 3.00 m of separation?** In this synthetic profile, the two marked points are 40 m apart. The 4% slope accounts for 1.60 m of the difference. Projecting both fitted lines to the same position recovers the **3.00 m** built into the profile.
 
-[Input data · 501 samples](examples/synthetic-scarp.csv) · [View the rc17 result](examples/synthetic-scarp-result.json) · [Download CSV](https://github.com/henryconteron/scarpkit/raw/refs/heads/main/examples/synthetic-scarp.csv) · [Download JSON](https://github.com/henryconteron/scarpkit/raw/refs/heads/main/examples/synthetic-scarp-result.json) · [Offline example · EN / ES](https://github.com/henryconteron/scarpkit/raw/refs/heads/main/docs/Scarpkit-rc17.html)
+[Input data · 501 samples](examples/synthetic-scarp.csv) · [View the rc17 result](examples/synthetic-scarp-result.json) · [Raw CSV](https://github.com/henryconteron/scarpkit/raw/refs/heads/main/examples/synthetic-scarp.csv) · [Raw JSON](https://github.com/henryconteron/scarpkit/raw/refs/heads/main/examples/synthetic-scarp-result.json)
+
+**Offline copy.** Right-click [Save the bilingual HTML file](https://github.com/henryconteron/scarpkit/raw/refs/heads/main/docs/Scarpkit-rc17.html) and choose **Save link as**. Keep the `.html` extension and open the saved file in a browser. It includes the CSV and JSON.
 
 The figure illustrates the calculation. The JSON contains the original Python result. Field interpretation requires independent evidence that the two flanks preserve the same original surface.
 
