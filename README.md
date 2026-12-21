@@ -1,23 +1,21 @@
-# scarpkit
+# Scarpkit
 
 **Fault-scarp morphometry in QGIS and Python**
 
+[![DOI for Scarpkit 0.2.1rc17](https://zenodo.org/badge/DOI/10.5281/zenodo.25335249.svg)](https://doi.org/10.5281/zenodo.25335249)
 [![CI](https://github.com/henryconteron/scarpkit/actions/workflows/ci.yml/badge.svg)](https://github.com/henryconteron/scarpkit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![DOI for Scarpkit 0.2.1rc17](https://zenodo.org/badge/DOI/10.5281/zenodo.25335249.svg)](https://doi.org/10.5281/zenodo.25335249)
-[![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/)
 
-Explore topographic profiles, measure vertical separation between fitted surfaces, and export the geometry, elevation samples and fitting choices needed to reproduce each result.
+Scarpkit is an open-source QGIS plugin and Python library for measuring **vertical separation** across fault scarps. Extract profiles from a digital elevation model (DEM), fit a surface on each side of a scarp and inspect how your choice of fitting windows and projection center affects the result.
 
-**[Download the QGIS plugin](https://github.com/henryconteron/scarpkit/releases/download/v0.2.1rc17/scarpkit-qgis-0.2.1rc17.zip)** · [Installation](#install-in-qgis) · [QGIS screenshots and PDFs](#porotoyacu-qgis-workflow) · [Python example](#run-the-included-teton-example) · [Citation](#citation)
+**[Download the QGIS plugin](https://github.com/henryconteron/scarpkit/releases/download/v0.2.1rc17/scarpkit-qgis-0.2.1rc17.zip)** · [Guía en español](qgis_plugin/README.md) · [Reproduce the example](#synthetic-example) · [Evidence and limits](#field-comparisons-and-limits) · [Cite](#citation)
 
-**Research preview · 0.2.1rc17**
+![Synthetic elevation profile with two fitting windows. Projecting both fitted lines to the center gives 3.0 m of vertical separation.](docs/synthetic-profile.png)
 
-Automated installation, measurement and export checks passed in clean profiles on QGIS 3.34.15 and 4.4.0 for Windows. The plugin and its measurement JSON both report `0.2.1rc17`. Independent operator testing and field validation of the experimental metrics remain open. [Release notes and limitations](docs/rc17.md)
+**Why project both surfaces to the same position?** The two marked elevations differ by 4.6 m. The 4% slope accounts for 1.6 m over 40 m. Projecting both lines to the center isolates the **3.0 m** separation built into this synthetic profile. In the field, interpreting that separation as fault displacement requires evidence that the two flanks preserve the same original surface.
 
-![Teton Range front swath profile. The arrow shows 149.80 m of vertical separation between the fitted surfaces at the projection center.](docs/readme-teton-profile.png)
-
-*Teton Range front, sampled from the PyOSP DEM. The solid fit segments span retained samples and the dashed lines project the fits to a common position. The arrow shows the vertical separation for the retained samples. The result is sensitive to which samples enter the fits.* [Reproduce the measurement](#run-the-included-teton-example) · [DEM and sampling methods](examples/data/README.md#licking-river-y-teton)
+**Research preview · 0.2.1rc17**  
+Developed by [Henry Patricio Conteron Moreta](https://orcid.org/0009-0004-8681-3594). Automated installation, measurement and export checks passed on QGIS 3.34.15 and 4.4.0 for Windows. [Release notes and limitations](docs/rc17.md)
 
 ## How it works in QGIS
 
@@ -54,63 +52,30 @@ Use **Limpiar perfil** to clear map highlights and the active plot. The **Quitar
 
 Change the interface under **Plugins → scarpkit → Language… / Idioma…**. To place one perpendicular transect from the measurement panel, choose a fault layer and click **Use or pick fault line**. If one feature is already selected, Scarpkit uses it. Otherwise, click the trace on the map.
 
-## Porotoyacu QGIS workflow
+## Synthetic example
 
-The four screenshots and four PDFs in this section are the examples archived with [Scarpkit 0.2.0rc3.dev14](https://doi.org/10.5281/zenodo.25020474). They illustrate the workflow. The panel layout and controls have since changed.
+Use the [501-sample CSV](examples/synthetic-scarp.csv) to reproduce the figure above. The two planar surfaces follow `z = 103 − 0.04x` and `z = 100 − 0.04x`, with distance and elevation in metres. A smooth transition joins them from −9 to +9 m. Each fit uses 156 samples outside the transition. The projection center is fixed at 0 m.
 
-![Scarpkit's Profile tab in QGIS, with a transect crossing the Porotoyacu Fault and an orange marker at the corresponding position on the map and elevation graph.](docs/qgis-profile-explorer.png)
-
-*Porotoyacu Fault, Ecuador. The 1.4 km transect samples a 700 m swath. The curve shows the mean elevation, the shaded band shows the minimum and maximum, and the orange marker links the active sample on the map and graph.*
-
-### Transect series, measurement and export
-
-![QGIS transect series tab with nine profiles perpendicular to the Porotoyacu Fault and the active elevation profile below the map.](docs/porotoyacu/qgis-porotoyacu-transects.png)
-
-*Generate a series along the fault trace. This example uses 300 m spacing and 900 m transects. The plot displays the active transect.*
-
-![QGIS scarp measurement tab with upper and lower fitting windows, projected surface fits and a vertical separation arrow.](docs/porotoyacu/qgis-porotoyacu-scarp.png)
-
-*Choose the upper and lower fitting windows and the projection center. The arrow marks the vertical separation between the two fitted surfaces at that center.*
-
-![QGIS export tab with three transects selected and controls for PDF layout, print scale and vertical exaggeration.](docs/porotoyacu/qgis-porotoyacu-export.png)
-
-*Select the transects for a map plate and set the horizontal print scale and vertical exaggeration before exporting.*
-
-### Exported PDFs
-
-The PDFs show the original Porotoyacu exports. The 300 m swath follows a different transect from the 700 m swath in the screenshot. The scarp measurement below comes from the archived example.
-
-| PDF | Contents |
-| --- | --- |
-| [Scarp measurement](docs/porotoyacu/Porotoyacu-escarpe.pdf) | Fitting windows, projected surfaces and 34.05 ± 1.96 m of vertical separation (one conditional standard error). |
-| [Topographic swath](docs/porotoyacu/Porotoyacu-swath.pdf) | Mean elevation, minimum–maximum band and sample coverage for a 300 m swath. |
-| [Three transects with location map](docs/porotoyacu/Porotoyacu-tres-transectos.pdf) | T02, T05 and T08 on identical axes in a 177 mm plate at 1:9,000 horizontal scale and 3× vertical exaggeration. |
-| [Three transects on separate pages](docs/porotoyacu/Porotoyacu-transectos-por-pagina.pdf) | Shared axes at 1:5,000 horizontal scale and 5× vertical exaggeration. |
-
-## Run the included Teton example
-
-Install from the tagged source and measure the included CSV. Run these commands from a terminal with Python and Git.
+From the repository root, use Python 3.9 or later. The example file is in the current documentation. For the archived rc17 release, [download the CSV separately](https://raw.githubusercontent.com/henryconteron/scarpkit/main/examples/synthetic-scarp.csv) and place it in `examples/`.
 
 ```bash
-git clone --branch v0.2.1rc17 https://github.com/henryconteron/scarpkit.git
-cd scarpkit
 python -m pip install .
-python -m scarpkit docs/benchmark_teton.csv --distance-column distance_m --elevation-column scarpkit_mean_m --upper -1050 -700 --lower 500 1800 --unit m --source "PyOSP Teton DEM clip, station 0.5" --output measurement_teton.json
+python -m scarpkit examples/synthetic-scarp.csv --upper -45 -14 --lower 14 45 --center 0 --method ols --unit m --source "Synthetic scarp, 4 percent slope" --output synthetic.json --figure synthetic.svg
 ```
 
-The default robust fit gives **149.80 m** of vertical separation at a projection center of −620 m. The conditional standard error is **1.20 m** for the retained samples, windows and center.
+The command writes a JSON report and an SVG measurement plot. Use new output names when repeating the command. The expected vertical separation is **3.00 m**. This checks the calculation for known geometry. Field accuracy and agreement between independent operators remain open questions.
 
-**Sensitivity to sample selection.** The fit retains 33 of 36 upper points and 123 of 131 lower points. Including all samples at the same center gives **139.16 m**. The nearest retained lower point lies 1,200 m from the center, so a small change in slope can shift the projected elevation appreciably. The JSON flags this sensitivity. Use this example to reproduce a calculation. Its geological interpretation requires independent evidence that the two flanks preserve the same original surface.
-
-Python can replay the report from the saved profile and fit parameters.
+To replay the measurement from the saved samples and fitting parameters in Python, run
 
 ```python
 import json
 from pathlib import Path
+
 import scarpkit as sk
 
-report = json.loads(Path("measurement_teton.json").read_text(encoding="utf-8"))
+report = json.loads(Path("synthetic.json").read_text(encoding="utf-8"))
 metrics = sk.measure_scarp(**report["profile"], **report["parameters"])
+print(f"{metrics.vertical_separation:.2f} m")
 ```
 
 ## Measure from a DEM with Python
@@ -167,7 +132,7 @@ swath.to_csv("swath_profile.csv")
 
 ```bash
 python -m scarpkit swath_profile.csv \
-  --upper -65 -20 --lower 20 65 --unit m --source "Teton DEM swath, station 0.5" \
+  --upper -65 -20 --lower 20 65 --unit m --source "Survey DEM, transect 01" \
   --output measurement.json --figure measurement.pdf
 ```
 
@@ -183,7 +148,7 @@ The JSON preserves the measured profile, units, fit windows, requested and measu
 
 The default robust fit screens isolated elevation residuals within each user-selected surface, then fits a line to the retained samples. The reported SE is conditional on those points, the windows and the projection center. The plot also gives the observed range under one-sample window shifts. Use `method="ols"` to reproduce all-sample regression. Set `stability_tolerance` to change the relative range that triggers a window sensitivity flag (default 0.20).
 
-Run `python examples/prepare_pyosp.py` once with internet access, then `python examples/benchmark_real_dems.py` to compare scarpkit with the underlying DEM cells in the Licking River and Teton swaths. With `openpyxl` installed, run `python examples/benchmark_sparta.py` for a paired comparison against 2,400 published synthetic profiles. Both scripts export figures and numerical comparisons to `docs/`. [Methods, results and interpretation](examples/data/README.md)
+Run `python examples/prepare_pyosp.py` once with internet access, then `python examples/benchmark_real_dems.py` to compare scarpkit with the underlying DEM cells in two topographic swaths from PyOSP. With `openpyxl` installed, run `python examples/benchmark_sparta.py` for a paired comparison against 2,400 published synthetic profiles. Both scripts export figures and numerical comparisons to `docs/`. [Methods, results and interpretation](examples/data/README.md)
 
 Run `python examples/benchmark_lost_river.py` for an offline comparison with six archived expert picks on three real topographic profiles. The table retains the case with insufficient samples. [Field-profile comparison](examples/data/lost_river/README.md)
 
@@ -194,6 +159,8 @@ Run `python examples/benchmark_lost_river.py` for an offline comparison with six
 `surface_tolerance` reviews each selected surface by projecting fits from both half-windows to the measurement center. The result shows which surfaces change beyond the study's absolute tolerance. CSV accepts `--surface-tolerance` and QGIS provides **Surface review tolerance (m)**. [Method and field-profile checks](docs/surface-review.md)
 
 The optional spatial covariance model uses `elevation_sigma` and `correlation_length` in the profile's linear unit to propagate a stationary exponential elevation-error covariance, including dependence across both surface windows. The figure and JSON report show `spatial_uncertainty` alongside the residual fit SE. CSV accepts `--elevation-sigma` and `--correlation-length`. QGIS provides **Profile error SD (m)** and **Correlation length (m)**. Both parameters require an error model justified for the sampled profile. [Equations, validation and scope](docs/spatial-uncertainty.md)
+
+A numerical comparison on the same input data tests consistency. A field estimate also depends on the choice of surfaces, the fault trace and the scale of the topography. Independent operator agreement and field validation of experimental metrics remain pending.
 
 See the [rc17 checks and known limitations](docs/rc17.md). The [earlier 0.2.0rc2 audit](docs/release-audit.md) documents the origin of the benchmark examples. Archived reports retain the software version used to create them.
 
@@ -218,4 +185,4 @@ Conteron Moreta, H. P. (2026). *Scarpkit* (0.2.1rc17) [Software]. Zenodo. [10.52
 
 [GitHub release](https://github.com/henryconteron/scarpkit/releases/tag/v0.2.1rc17) · [Project DOI, all versions](https://doi.org/10.5281/zenodo.24762172)
 
-Cite the specific version used in your analysis and cite each input dataset separately. The project DOI resolves to the latest deposit. [Archived dev15](https://doi.org/10.5281/zenodo.25032509) · [Archived dev14](https://doi.org/10.5281/zenodo.25020474)
+Cite the specific version used in your analysis and cite each input dataset separately. The project DOI resolves to the latest deposit.

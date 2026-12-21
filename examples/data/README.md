@@ -34,6 +34,8 @@ Establece la diferencia máxima relevante para la pregunta científica antes de 
 
 ## Licking River y Teton
 
+**Alcance del control de Teton.** La línea base de PyOSP sirve para comprobar el muestreo del relieve. No se ha verificado como traza de falla. Los 149,80 m son la separación entre dos rectas ajustadas en una posición elegida. No se pueden atribuir a la altura de un escarpe ni al desplazamiento de la falla de Teton. Para comprobar el método con una separación conocida, usa el [ejemplo sintético de 3 m](../../README.md#synthetic-example).
+
 ![Comparación de los recortes de Licking y Teton](../../docs/benchmark_comparison.png)
 
 Los mapas muestran el DEM local, la línea base de PyOSP y la franja de scarpkit. En Licking, la línea distribuida carece de archivo de proyección. El ejemplo le asigna explícitamente EPSG:3089 según la documentación del conjunto local y la coincidencia espacial con el ráster. En Teton usa EPSG:26912. Las longitudes horizontales y las cotas se interpretan en pies en Licking y en metros en Teton, de acuerdo con los ejemplos de los autores. Los GeoTIFF locales carecen de etiqueta de unidad vertical. [Datos originales de PyOSP](https://github.com/PyOSP-devs/pyosp-case-studies)

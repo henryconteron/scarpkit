@@ -124,7 +124,7 @@ En **Complementos → scarpkit → Idioma… / Language…** puedes elegir **Esp
 
 ## Explorar perfiles
 
-Desde **0.2.0rc3.dev14**, un mismo panel reúne **Perfil**, **Serie de transectos**, **Medir escarpe** y **Exportar**. [Figuras de Porotoyacu exportadas en QGIS](../README.md#porotoyacu-qgis-workflow)
+El panel reúne **Perfil**, **Serie de transectos**, **Medir escarpe** y **Exportar**. [Ejemplo sintético reproducible](../README.md#synthetic-example)
 
 1. En **Perfil** elige el DEM y su unidad vertical. Dibuja una línea o pulsa **Elegir en el mapa** y haz clic en la traza. El ancho cero genera un perfil de línea. Con un ancho positivo, la curva muestra la media de la franja y la banda abarca sus extremos.
 2. En **Serie de transectos** fija orientación, longitud y separación. Si la guía es un tramo recortado, introduce su estación inicial a lo largo de la falla. Pulsa **Generar transectos**. El selector de transecto cambia el perfil activo. Con **Elegir en el mapa**, cada clic sobre un transecto de la serie alterna su selección para exportar.
@@ -189,4 +189,4 @@ Puedes practicar con el [DEM real de Lost River y su referencia archivada](../ex
 
 Para el piloto de Nura, usa el ZIP para participantes. Incluye los casos codificados, el complemento y las plantillas de entrega. [Guía para participantes y descargas](../examples/validation_operators/GU%C3%8DA.md)
 
-Prepara el recorte original con `python examples/prepare_pyosp.py`. Tras construir el ZIP, ejecuta `qgis_plugin/smoke_qgis.py` con el Python de QGIS. La prueba levanta QGIS en modo offscreen. Comprueba la selección interactiva y los cuatro archivos exportados en un DEM sintético de 3 m de separación con elevaciones en pies topográficos estadounidenses. También compara las 401 muestras del perfil de Teton con el CSV de referencia de scarpkit y recupera 149,80 m con las ventanas del ejemplo. Esa cifra comprueba la concordancia entre el complemento y la biblioteca sobre el mismo DEM y los mismos parámetros.
+Prepara el recorte original con `python examples/prepare_pyosp.py`. Tras construir el ZIP, ejecuta `qgis_plugin/smoke_qgis.py` con el Python de QGIS. La prueba levanta QGIS en modo offscreen. Comprueba la selección interactiva y los cuatro archivos exportados en un DEM sintético de 3 m de separación con elevaciones en pies topográficos estadounidenses. También compara las 401 muestras del perfil de Teton con el CSV de referencia de scarpkit y recupera 149,80 m con las ventanas del ejemplo. La línea base de PyOSP no es una traza de falla verificada. Los 149,80 m sirven para comprobar la concordancia entre el complemento y la biblioteca sobre el mismo DEM y con los mismos parámetros. No se interpretan como altura de escarpe ni como desplazamiento tectónico.
