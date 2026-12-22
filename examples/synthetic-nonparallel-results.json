@@ -1,0 +1,47 @@
+{
+  "description": "Synthetic nonparallel surfaces. Three projections of the same two OLS fits. Values rounded to 10 decimal places.",
+  "scarpkit": "0.2.1rc17",
+  "input_csv": "synthetic-nonparallel.csv",
+  "unit": "m",
+  "samples": 501,
+  "parameters": {
+    "upper_range": [
+      -45,
+      -14
+    ],
+    "lower_range": [
+      14,
+      45
+    ],
+    "method": "ols"
+  },
+  "samples_per_window": 156,
+  "upper_fit": {
+    "slope": -0.06,
+    "intercept": 103
+  },
+  "lower_fit": {
+    "slope": -0.02,
+    "intercept": 100
+  },
+  "projections": [
+    {
+      "scarp_center": -5,
+      "upper_elevation": 103.3,
+      "lower_elevation": 100.1,
+      "vertical_separation": 3.2
+    },
+    {
+      "scarp_center": 0,
+      "upper_elevation": 103.0,
+      "lower_elevation": 100.0,
+      "vertical_separation": 3.0
+    },
+    {
+      "scarp_center": 5,
+      "upper_elevation": 102.7,
+      "lower_elevation": 99.9,
+      "vertical_separation": 2.8
+    }
+  ]
+}

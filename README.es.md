@@ -20,6 +20,24 @@ En el perfil sintético, dos puntos separados 40 m tienen cotas de 103,80 y 99,2
 
 El ejemplo usa mínimos cuadrados ordinarios entre −45 y −14 m y entre +14 y +45 m. Cada ventana contiene 156 muestras. Con el centro en 0 m, el campo `metrics.vertical_separation` del JSON da 3,00 m al redondear a dos decimales. La figura ilustra el cálculo. La salida gráfica del programa tiene otro diseño.
 
+## ¿Qué cambia si las superficies no son paralelas?
+
+En el primer ejemplo la separación es de 3,00 m en cualquier centro. En este segundo perfil, por cada metro hacia la derecha, la superficie superior desciende 6 cm y la inferior, 2 cm. Al mover el centro 5 m hacia la derecha sin cambiar las ventanas ni los ajustes, la separación disminuye **0,20 m**.
+
+![Perfil con ventanas fijas y ampliación de las tres proyecciones. La separación disminuye de 3,20 a 2,80 m.](docs/synthetic-nonparallel.es.png)
+
+| Centro (m) | Proyección alta (m) | Proyección baja (m) | Separación vertical (m) |
+|---:|---:|---:|---:|
+| −5 | 103,30 | 100,10 | **3,20** |
+| 0 | 103,00 | 100,00 | **3,00** |
+| +5 | 102,70 | 99,90 | **2,80** |
+
+Las tres flechas representan distintas lecturas del **mismo perfil**. Las rectas son `A(x) = 103 − 0,06x` y `B(x) = 100 − 0,02x`. Al proyectarlas al centro `C` se obtiene `|A(C) − B(C)| = |3 − 0,04C|` en metros. El cero es una referencia elegida para el ejemplo. Localizar la traza de una falla requiere evidencia independiente.
+
+El rango de 0,40 m expresa la sensibilidad a la elección del centro. No es un intervalo de confianza ni una medida de exactitud en campo.
+
+[Perfil de 501 muestras (CSV)](examples/synthetic-nonparallel.csv) · [Resultados (JSON)](examples/synthetic-nonparallel-results.json) · [Repetir los tres cálculos en Python](README.md#nonparallel-surfaces)
+
 ## Del modelo de elevación a la medición
 
 1. **Perfil.** Selecciona un modelo digital de elevación (DEM) en coordenadas proyectadas, confirma la unidad vertical y dibuja o elige una línea. Para una franja, examina la media y el rango de elevaciones.

@@ -20,6 +20,14 @@ Scarpkit is an open-source QGIS plugin and Python library for measuring **vertic
 
 The figure illustrates the calculation. The JSON contains the original Python result. Field interpretation requires independent evidence that the two flanks preserve the same original surface.
 
+**What changes when the surfaces are not parallel?** The first example gives 3.00 m at any center. In this second profile, the upper surface falls 6 cm per meter and the lower one falls 2 cm. Move the projection center 5 m to the right, keeping both fits fixed, and the separation decreases by **0.20 m**.
+
+![The same two lines give 3.20 m at −5 m, 3.00 m at 0 m and 2.80 m at +5 m. The shaded fitting windows stay fixed.](docs/synthetic-nonparallel.png)
+
+The three arrows show alternative readings of **one profile**. Zero is a chosen reference. Locating a fault trace in the field requires independent evidence.
+
+[Reproduce all three projections](#nonparallel-surfaces) · [Input CSV](examples/synthetic-nonparallel.csv) · [Results in JSON](examples/synthetic-nonparallel-results.json)
+
 **Research preview · 0.2.1rc17**  
 Developed by [Henry Patricio Conteron Moreta](https://orcid.org/0009-0004-8681-3594). Automated installation, measurement and export checks passed on QGIS 3.34.15 and 4.4.0 for Windows. [Release notes and limitations](docs/rc17.md)
 
@@ -88,6 +96,33 @@ report = json.loads(Path("synthetic.json").read_text(encoding="utf-8"))
 metrics = sk.measure_scarp(**report["profile"], **report["parameters"])
 print(f"{metrics.vertical_separation:.2f} m")
 ```
+
+### Nonparallel surfaces
+
+The [second CSV](examples/synthetic-nonparallel.csv) uses the same 501 distances, sampling interval (0.20 m) and fitting windows as the first example. For distance `x` in metres, the two lines are `A(x) = 103 − 0.06x` and `B(x) = 100 − 0.02x`. Between −9 and +9 m, a smooth transition joins them with `z = A + (B − A)t²(3 − 2t)`, where `t = (x + 9)/18`. The profile follows A to the left and B to the right.
+
+At a common center `C`, the separation is `|A(C) − B(C)| = |3 − 0.04C|` metres. Across the three positions below, the upper line stays above the lower one.
+
+| Center (m) | Upper projection (m) | Lower projection (m) | Vertical separation (m) |
+|---:|---:|---:|---:|
+| −5 | 103.30 | 100.10 | **3.20** |
+| 0 | 103.00 | 100.00 | **3.00** |
+| +5 | 102.70 | 99.90 | **2.80** |
+
+Run this from the repository root after installing Scarpkit. If you use the archived rc17 distribution, save the [second CSV](https://raw.githubusercontent.com/henryconteron/scarpkit/main/examples/synthetic-nonparallel.csv) in `examples/` first.
+
+```python
+import numpy as np
+import scarpkit as sk
+
+x, z = np.loadtxt("examples/synthetic-nonparallel.csv", delimiter=",", skiprows=1).T
+for center in (-5, 0, 5):
+    m = sk.measure_scarp(x, z, (-45, -14), (14, 45), scarp_center=center, method="ols")
+    print(f"{center:+d} m  {m.vertical_separation:.2f} m")
+    assert abs(m.vertical_separation - abs(3 - 0.04 * center)) < 1e-9
+```
+
+The [comparison JSON](examples/synthetic-nonparallel-results.json) summarizes these three runs. The 0.40 m span measures sensitivity to the chosen positions. It does not quantify field accuracy or define a confidence interval.
 
 ## Measure from a DEM with Python
 
